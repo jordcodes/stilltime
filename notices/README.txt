@@ -6,7 +6,7 @@ This directory includes supplemental licence texts.
 
 For dependencies offering Apache-2.0 as an alternative where the licence
 text is missing, see Apache-2.0.txt. See also objc2-MIT.txt for objc2 and
-the associated bindings, and lucide.txt for bundled component assets.
+the associated bindings, and lucide.txt for bundled SVG icons.
 
 dwrote 0.11.5 is used unmodified under MPL-2.0 on Windows. Its source is
 available from https://crates.io/api/v1/crates/dwrote/0.11.5/download

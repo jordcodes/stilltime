@@ -8,7 +8,6 @@ license = "MIT"
 raw-window-handle = "0.6"
 gpui = {version="0.3",default-features=false}
 gpui_platform = {version="0.3",features=["runtime_shaders","font-kit"]}
-gpui-component = "1"
 quick-xml = {version="0.39",features=["serialize"]}
 uuid = {version="1",features=["v4"]}
 serde = {version="1",features=["derive"]}

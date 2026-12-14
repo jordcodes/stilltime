@@ -1,32 +1,10 @@
 use crate::{Kind, Operator, Page, Tone, digits, display, tone};
 use gpui::{prelude::*, *};
-use gpui_component::{
-    Disableable, Icon, Selectable, Theme, ThemeMode,
-    button::{Button, ButtonVariants},
-    input::{Input, InputState},
-};
 use std::time::Instant;
 use stilltime::provider::{LocalFile, ScheduleProvider, duration};
 mod forms;
-
-macro_rules! symbol {
-    ($name:literal) => {
-        Icon::empty().data(include_bytes!(concat!("../assets/icons/", $name, ".svg")))
-    };
-}
-
-#[derive(Clone, Copy)]
-struct Palette {
-    bg: u32,
-    surface: u32,
-    line: u32,
-    ink: u32,
-    muted: u32,
-    selected: u32,
-    accent: u32,
-    warning: u32,
-    overtime: u32,
-}
+pub(crate) mod widgets;
+use widgets::{Button, Palette, TextField, ThemeGlobal, icon};
 
 fn brand() -> Div {
     // Use the same geometry as the application icon without waiting for an
@@ -38,7 +16,7 @@ fn brand() -> Div {
         .bg(rgb(0x0d2e36))
         .child(
             svg()
-                .data(include_bytes!("../assets/mark-ring.svg"))
+                .path("mark-ring.svg")
                 .size_full()
                 .text_color(rgb(0x5ce3bd)),
         )
@@ -78,22 +56,6 @@ fn title(text: impl Into<SharedString>) -> Div {
         .text_size(px(20.))
         .child(text.into())
 }
-fn tool(
-    cx: &Context<Operator>,
-    name: &'static str,
-    icon: Icon,
-    action: impl Fn(&mut Operator, &mut Window, &mut Context<Operator>) + 'static,
-) -> Button {
-    Button::new(name)
-        .icon(icon)
-        .tooltip(name)
-        .ghost()
-        .size(px(34.))
-        .on_click(cx.listener(move |s, _, w, cx| {
-            action(s, w, cx);
-            cx.notify()
-        }))
-}
 
 #[derive(Debug, PartialEq, Eq, Clone, Copy)]
 enum Layout {
@@ -119,21 +81,6 @@ impl Layout {
     }
 }
 
-fn btn(
-    cx: &Context<Operator>,
-    label: impl Into<SharedString>,
-    action: impl Fn(&mut Operator, &mut Window, &mut Context<Operator>) + 'static,
-) -> Button {
-    let label = label.into();
-    Button::new(label.clone())
-        .label(label)
-        .h(px(36.))
-        .rounded(px(7.))
-        .on_click(cx.listener(move |s, _, w, cx| {
-            action(s, w, cx);
-            cx.notify()
-        }))
-}
 fn time(n: u32) -> SharedString {
     if n == 0 {
         SharedString::new_static("Untimed")
@@ -144,61 +91,42 @@ fn time(n: u32) -> SharedString {
 
 impl Operator {
     pub(super) fn theme(&self, cx: &mut App) {
-        let dark = self.config.dark;
-        Theme::change(
-            if dark {
-                ThemeMode::Dark
-            } else {
-                ThemeMode::Light
-            },
-            None,
-            cx,
-        );
-        let p = self.palette();
-        Theme::update(cx, |theme| {
-            let c = &mut theme.colors;
-            c.primary = rgb(p.accent).into();
-            c.primary_hover = rgb(if dark { 0x92e4cf } else { 0x07594f }).into();
-            c.primary_active = rgb(if dark { 0x55bea7 } else { 0x06463e }).into();
-            c.primary_foreground = rgb(if dark { 0x102b28 } else { 0xffffff }).into();
-            c.button_primary = c.primary;
-            c.button_primary_hover = c.primary_hover;
-            c.button_primary_active = c.primary_active;
-            c.button_primary_foreground = c.primary_foreground;
-            c.ring = c.primary;
-            c.background = rgb(p.surface).into();
-            c.foreground = rgb(p.ink).into();
-            c.border = rgb(p.line).into();
-            c.accent = rgb(p.selected).into();
-            c.accent_foreground = rgb(p.ink).into();
-        });
+        cx.set_global(ThemeGlobal(self.config.dark));
+        cx.refresh_windows();
     }
     fn palette(&self) -> Palette {
-        if self.config.dark {
-            Palette {
-                bg: 0x1d2327,
-                surface: 0x161b1e,
-                line: 0x354147,
-                ink: 0xf1f5f5,
-                muted: 0xaebbc0,
-                selected: 0x18443d,
-                accent: 0x76dac2,
-                warning: 0xffc353,
-                overtime: 0xff7777,
-            }
-        } else {
-            Palette {
-                bg: 0xf6f8f9,
-                surface: 0xffffff,
-                line: 0xdce3e6,
-                ink: 0x17272d,
-                muted: 0x52636c,
-                selected: 0xd9f1ea,
-                accent: 0x086b5e,
-                warning: 0x995600,
-                overtime: 0xbe3030,
-            }
-        }
+        Palette::for_mode(self.config.dark)
+    }
+    fn btn(
+        &self,
+        cx: &Context<Self>,
+        label: impl Into<SharedString>,
+        action: impl Fn(&mut Operator, &mut Window, &mut Context<Operator>) + 'static,
+    ) -> Button {
+        let label = label.into();
+        Button::new(label.clone(), self.palette())
+            .label(label)
+            .on_click(cx.listener(move |s, _, w, cx| {
+                action(s, w, cx);
+                cx.notify()
+            }))
+    }
+    fn tool(
+        &self,
+        cx: &Context<Self>,
+        name: &'static str,
+        icon_path: &'static str,
+        action: impl Fn(&mut Operator, &mut Window, &mut Context<Operator>) + 'static,
+    ) -> Button {
+        Button::new(name, self.palette())
+            .icon(icon_path)
+            .tooltip(name)
+            .ghost()
+            .square(px(34.))
+            .on_click(cx.listener(move |s, _, w, cx| {
+                action(s, w, cx);
+                cx.notify()
+            }))
     }
     fn panel(&self) -> Div {
         let p = self.palette();
@@ -215,26 +143,27 @@ impl Operator {
         self.route(cx)
     }
     fn speaker_button(&self, cx: &Context<Self>, icon_only: bool) -> Button {
-        let (label, icon) = if self.config.visible {
-            ("Hide speaker", symbol!("eye-off"))
+        let (label, icon_path) = if self.config.visible {
+            ("Hide speaker", "icons/eye-off.svg")
         } else {
-            ("Show speaker", symbol!("eye"))
+            ("Show speaker", "icons/eye.svg")
         };
         if icon_only {
-            tool(cx, label, icon, |s, _, cx| s.toggle_output(cx))
+            self.tool(cx, label, icon_path, |s, _, cx| s.toggle_output(cx))
         } else {
-            btn(cx, label, |s, _, cx| s.toggle_output(cx)).icon(icon)
+            self.btn(cx, label, |s, _, cx| s.toggle_output(cx))
+                .icon(icon_path)
         }
     }
     fn pin_button(&self, cx: &Context<Self>) -> Button {
-        tool(
+        self.tool(
             cx,
             if self.pinned {
                 "Unpin window"
             } else {
                 "Keep on top"
             },
-            symbol!("pin"),
+            "icons/pin.svg",
             |s, w, _| {
                 if display::pin(w, !s.pinned).is_some() {
                     s.pinned = !s.pinned;
@@ -244,17 +173,16 @@ impl Operator {
             },
         )
         .selected(self.pinned)
-        .toggled(self.pinned)
     }
     fn schedule_button(&self, cx: &Context<Self>) -> Button {
-        tool(
+        self.tool(
             cx,
             if self.collapsed {
                 "Show schedule"
             } else {
                 "Hide schedule"
             },
-            symbol!("sidebar"),
+            "icons/sidebar.svg",
             |s, _, _| {
                 s.collapsed = !s.collapsed;
                 if !s.collapsed {
@@ -269,16 +197,16 @@ impl Operator {
         &self,
         cx: &Context<Self>,
         label: &'static str,
-        icon: Icon,
+        icon_path: &'static str,
         page: Page,
         icon_only: bool,
     ) -> Button {
         if icon_only {
-            tool(cx, label, icon, move |s, w, cx| s.go(page, w, cx))
+            self.tool(cx, label, icon_path, move |s, w, cx| s.go(page, w, cx))
         } else {
-            btn(cx, label, move |s, w, cx| s.go(page, w, cx))
+            self.btn(cx, label, move |s, w, cx| s.go(page, w, cx))
                 .ghost()
-                .icon(icon)
+                .icon(icon_path)
         }
     }
     fn notice_bar(&self, cx: &Context<Self>, compact: bool) -> Div {
@@ -297,9 +225,9 @@ impl Operator {
                     .child(self.message.clone()),
             )
             .child(
-                btn(cx, "Dismiss", |s, _, _| s.message.clear())
+                self.btn(cx, "Dismiss", |s, _, _| s.message.clear())
                     .ghost()
-                    .when(compact, |b| b.h(px(24.)).text_xs()),
+                    .when(compact, |b| b.h(px(24.)).compact_text()),
             )
     }
     fn home(&self, w: &Window, cx: &Context<Self>) -> Div {
@@ -393,34 +321,35 @@ impl Operator {
             .role(Role::Timer)
             .aria_label(format!("{} {status} {label}", part.title))
             .child(label);
-        let play = btn(
-            cx,
-            if self.timer.active() {
-                "Pause"
-            } else if self.timer.started() {
-                "Resume"
+        let play = self
+            .btn(
+                cx,
+                if self.timer.active() {
+                    "Pause"
+                } else if self.timer.started() {
+                    "Resume"
+                } else {
+                    "Start"
+                },
+                |s, _, cx| {
+                    s.timer.toggle(Instant::now());
+                    s.tick(cx)
+                },
+            )
+            .primary()
+            .icon(if self.timer.active() {
+                "icons/pause.svg"
             } else {
-                "Start"
-            },
-            |s, _, cx| {
-                s.timer.toggle(Instant::now());
-                s.tick(cx)
-            },
-        )
-        .primary()
-        .icon(if self.timer.active() {
-            symbol!("pause")
-        } else {
-            symbol!("play")
-        })
-        .disabled(!timed);
+                "icons/play.svg"
+            })
+            .disabled(!timed);
         let adjustments = row()
             .gap_0()
             .rounded_lg()
             .border_1()
             .border_color(rgb(p.line))
             .child(
-                btn(cx, "− 1 min", |s, _, cx| {
+                self.btn(cx, "− 1 min", |s, _, cx| {
                     s.timer.adjust(-60);
                     s.tick(cx)
                 })
@@ -429,13 +358,13 @@ impl Operator {
             )
             .child(div().w_px().h_4().bg(rgb(p.line)))
             .child(
-                btn(cx, "Set time", |s, w, cx| s.go(Page::Duration, w, cx))
+                self.btn(cx, "Set time", |s, w, cx| s.go(Page::Duration, w, cx))
                     .ghost()
                     .disabled(!timed),
             )
             .child(div().w_px().h_4().bg(rgb(p.line)))
             .child(
-                btn(cx, "+ 1 min", |s, _, cx| {
+                self.btn(cx, "+ 1 min", |s, _, cx| {
                     s.timer.adjust(60);
                     s.tick(cx)
                 })
@@ -468,23 +397,21 @@ impl Operator {
             let actions = row()
                 .gap_1()
                 .child(
-                    tool(
+                    self.tool(
                         cx,
                         "Previous assignment",
-                        symbol!("chevron-left"),
+                        "icons/chevron-left.svg",
                         |s, _, cx| s.choose(s.index.saturating_sub(1), cx),
                     )
                     .disabled(self.index == 0),
                 )
                 .child(play.w(px(108.)).h(px(38.)))
-                .child(tool(cx, "Reset", symbol!("rotate-ccw"), |s, _, cx| {
-                    s.reset(cx)
-                }))
+                .child(self.tool(cx, "Reset", "icons/rotate-ccw.svg", |s, _, cx| s.reset(cx)))
                 .child(
-                    tool(
+                    self.tool(
                         cx,
                         "Next assignment",
-                        symbol!("chevron-right"),
+                        "icons/chevron-right.svg",
                         |s, _, cx| s.choose(s.index + 1, cx),
                     )
                     .disabled(at_end),
@@ -556,11 +483,11 @@ impl Operator {
                     row()
                         .mt_3()
                         .child(
-                            btn(cx, "Previous", |s, _, cx| {
+                            self.btn(cx, "Previous", |s, _, cx| {
                                 s.choose(s.index.saturating_sub(1), cx)
                             })
                             .ghost()
-                            .icon(symbol!("chevron-left"))
+                            .icon("icons/chevron-left.svg")
                             .w(px(108.))
                             .disabled(self.index == 0),
                         )
@@ -569,17 +496,17 @@ impl Operator {
                                 .h(px(48.)),
                         )
                         .child(
-                            btn(cx, "Next", |s, _, cx| s.choose(s.index + 1, cx))
+                            self.btn(cx, "Next", |s, _, cx| s.choose(s.index + 1, cx))
                                 .ghost()
+                                .trailing_icon("icons/chevron-right.svg")
                                 .w(px(108.))
-                                .child(symbol!("chevron-right"))
                                 .disabled(at_end),
                         ),
                 )
                 .child(
-                    btn(cx, "Reset", |s, _, cx| s.reset(cx))
+                    self.btn(cx, "Reset", |s, _, cx| s.reset(cx))
                         .ghost()
-                        .icon(symbol!("rotate-ccw")),
+                        .icon("icons/rotate-ccw.svg"),
                 )
                 .when(!part.notes.is_empty(), |d| {
                     d.child(
@@ -612,6 +539,7 @@ impl Operator {
             .children(self.schedule.parts.iter().enumerate().map(|(i, part)| {
                 let current = i == self.index;
                 let duration_label = time(part.seconds);
+                let row_accent = if current { p.accent } else { p.muted };
                 row()
                     .id(("assignment", i))
                     .role(Role::Button)
@@ -621,20 +549,18 @@ impl Operator {
                     .when(layout != Layout::Full, |d| d.p_2().text_sm().gap_1())
                     .flex_shrink_0()
                     .cursor_pointer()
-                    .when(!current, |d| d.hover(|d| d.bg(rgb(p.line))))
+                    .when(!current, |d| d.hover(move |d| d.bg(rgb(p.line))))
                     .when(current, |d| d.bg(rgb(p.selected)).text_color(rgb(p.accent)))
                     .on_click(cx.listener(move |s, _, _, cx| s.choose(i, cx)))
-                    .child(
-                        div()
-                            .text_sm()
-                            .text_color(rgb(if current { p.accent } else { p.muted }))
-                            .w_5()
-                            .child(if self.done.contains(&part.id) && !current {
-                                symbol!("check").into_any_element()
-                            } else {
-                                div().child(format!("{:02}", i + 1)).into_any_element()
-                            }),
-                    )
+                    .child(div().text_sm().text_color(rgb(row_accent)).w_5().child(
+                        if self.done.contains(&part.id) && !current {
+                            icon("icons/check.svg")
+                                .text_color(rgb(row_accent))
+                                .into_any_element()
+                        } else {
+                            div().child(format!("{:02}", i + 1)).into_any_element()
+                        },
+                    ))
                     .child(
                         col()
                             .gap_0()
@@ -662,7 +588,7 @@ impl Operator {
                     )
                     .child(
                         div()
-                            .text_color(rgb(if current { p.accent } else { p.muted }))
+                            .text_color(rgb(row_accent))
                             .font_features(tabular.clone())
                             .child(duration_label),
                     )
@@ -688,12 +614,12 @@ impl Operator {
                                 .text_size(px(16.)),
                         )
                         .child(
-                            btn(cx, "Edit", |s, w, cx| {
+                            self.btn(cx, "Edit", |s, w, cx| {
                                 s.draft = Some(s.schedule.clone());
                                 s.go(Page::Editor, w, cx)
                             })
                             .ghost()
-                            .icon(symbol!("pencil")),
+                            .icon("icons/pencil.svg"),
                         ),
                 )
                 .child(
@@ -722,7 +648,7 @@ impl Operator {
             .items_start()
             .child(title("Speaker display"))
             .child("Choose an extended display. Preview opens a normal window.")
-            .child(btn(cx, "Windowed preview", |s, _, cx| s.show(None, cx)));
+            .child(self.btn(cx, "Windowed preview", |s, _, cx| s.show(None, cx)));
         for (i, display) in cx.displays().into_iter().enumerate() {
             let b = display.bounds();
             let Ok(uuid) = display.uuid() else { continue };
@@ -747,14 +673,14 @@ impl Operator {
             );
             d = d.child(
                 row()
-                    .child(btn(cx, format!("Show on {}", i + 1), move |s, _, cx| {
+                    .child(self.btn(cx, format!("Show on {}", i + 1), move |s, _, cx| {
                         s.show(Some(uuid.clone()), cx)
                     }))
                     .child(label),
             )
         }
         d.child("Fullscreen covers that screen. Move the operator window to another display first.")
-            .child(btn(cx, "Done", |s, _, _| s.set_page(Page::Timer)))
+            .child(self.btn(cx, "Done", |s, _, _| s.set_page(Page::Timer)))
     }
     fn show(&mut self, id: Option<String>, cx: &mut Context<Self>) {
         self.message.clear();
@@ -788,7 +714,7 @@ impl Render for Operator {
                         col()
                             .p_3()
                             .child(title("Set time (mm:ss)").text_size(px(16.)))
-                            .child(Input::new(field))
+                            .child(field.clone())
                             .when(!self.message.is_empty(), |d| d.child(self.message.clone()))
                             .child(self.form_actions(cx)),
                     ),
@@ -813,7 +739,7 @@ impl Render for Operator {
             header = header
                 .child(div().h_6().w_px().mx_2().bg(rgb(p.line)))
                 .child(
-                    btn(
+                    self.btn(
                         cx,
                         format!(
                             "{}  ·  {}",
@@ -823,16 +749,22 @@ impl Render for Operator {
                         |s, w, cx| s.go(Page::Meetings, w, cx),
                     )
                     .ghost()
-                    .icon(symbol!("calendar")),
+                    .icon("icons/calendar.svg"),
                 )
                 .child(div().flex_1())
                 .child(self.schedule_button(cx))
                 .child(self.pin_button(cx))
-                .child(self.nav_button(cx, "Display", symbol!("monitor"), Page::Display, icon_only))
+                .child(self.nav_button(
+                    cx,
+                    "Display",
+                    "icons/monitor.svg",
+                    Page::Display,
+                    icon_only,
+                ))
                 .child(self.nav_button(
                     cx,
                     "Settings",
-                    symbol!("settings"),
+                    "icons/settings.svg",
                     Page::Settings,
                     icon_only,
                 ))

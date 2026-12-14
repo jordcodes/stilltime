@@ -7,7 +7,6 @@ mod smoke;
 mod ui;
 use chrono::{Local, NaiveDate};
 use gpui::{prelude::*, *};
-use gpui_component::{Root, input::InputState};
 use std::{
     collections::HashSet,
     rc::Rc,
@@ -18,6 +17,7 @@ use stilltime::{
     store::{Config, Store},
     timer::{Phase, Timer as Clock, Tone, digits, tone},
 };
+use ui::widgets::TextField;
 
 #[derive(PartialEq, Eq, Clone, Copy)]
 enum Page {
@@ -58,7 +58,7 @@ struct Operator {
     last_tick: Option<(Phase, i64)>,
     wake: Option<Task<()>>,
     page: Page,
-    fields: Vec<Entity<InputState>>,
+    fields: Vec<Entity<TextField>>,
     message: String,
     operator_display: Option<DisplayId>,
     output: Option<WindowHandle<display::Speaker>>,
@@ -296,51 +296,53 @@ fn main() -> std::io::Result<()> {
         config.library.import(sample);
     }
     let platform = gpui_platform::current_platform(false);
-    Application::with_platform(platform.clone()).run(move |cx| {
-        gpui_component::init(cx);
-        #[cfg(target_os = "macos")]
-        {
-            cx.on_action(|_: &Quit, cx| cx.quit());
-            cx.bind_keys([KeyBinding::new("cmd-q", Quit, None)]);
-            cx.set_menus(
-                [Menu::new("StillTime").items([MenuItem::action("Quit StillTime", Quit)])],
-            );
-        }
-        let display_id = config
-            .operator_monitor
-            .as_deref()
-            .and_then(|uuid| display::find_by_uuid(uuid, cx))
-            .map(|d| d.id());
-        let bounds = display::operator_bounds(config.bounds, display_id, cx);
-        cx.activate(true);
-        cx.open_window(
-            WindowOptions {
-                window_bounds: Some(WindowBounds::Windowed(bounds)),
-                display_id,
-                window_min_size: Some(size(
-                    px(display::MIN_WIDTH as f32),
-                    px(display::MIN_HEIGHT as f32),
-                )),
-                ..Default::default()
-            },
-            move |w, cx| {
-                w.set_window_title(if practice {
-                    "StillTime · Practice (temporary)"
-                } else {
-                    "StillTime"
-                });
-                let view = cx.new(|cx| Operator::new(store, config, message, platform, w, cx));
-                view.update(cx, |s, cx| s.theme(cx));
-                #[cfg(feature = "smoke")]
-                {
-                    assert!(display::pin(w, true).is_some());
-                    assert!(display::pin(w, false).is_some());
-                    smoke::start(&view, cx);
-                }
-                cx.new(|cx| Root::new(view, w, cx))
-            },
-        )
-        .detach_and_log_err(cx);
-    });
+    Application::with_platform(platform.clone())
+        .with_assets(ui::widgets::Assets)
+        .run(move |cx| {
+            ui::widgets::bind_keys(cx);
+            cx.set_global(ui::widgets::ThemeGlobal(config.dark));
+            #[cfg(target_os = "macos")]
+            {
+                cx.on_action(|_: &Quit, cx| cx.quit());
+                cx.bind_keys([KeyBinding::new("cmd-q", Quit, None)]);
+                cx.set_menus([
+                    Menu::new("StillTime").items([MenuItem::action("Quit StillTime", Quit)])
+                ]);
+            }
+            let display_id = config
+                .operator_monitor
+                .as_deref()
+                .and_then(|uuid| display::find_by_uuid(uuid, cx))
+                .map(|d| d.id());
+            let bounds = display::operator_bounds(config.bounds, display_id, cx);
+            cx.activate(true);
+            cx.open_window(
+                WindowOptions {
+                    window_bounds: Some(WindowBounds::Windowed(bounds)),
+                    display_id,
+                    window_min_size: Some(size(
+                        px(display::MIN_WIDTH as f32),
+                        px(display::MIN_HEIGHT as f32),
+                    )),
+                    ..Default::default()
+                },
+                move |w, cx| {
+                    w.set_window_title(if practice {
+                        "StillTime · Practice (temporary)"
+                    } else {
+                        "StillTime"
+                    });
+                    let view = cx.new(|cx| Operator::new(store, config, message, platform, w, cx));
+                    #[cfg(feature = "smoke")]
+                    {
+                        assert!(display::pin(w, true).is_some());
+                        assert!(display::pin(w, false).is_some());
+                        smoke::start(&view, cx);
+                    }
+                    view
+                },
+            )
+            .detach_and_log_err(cx);
+        });
     Ok(())
 }

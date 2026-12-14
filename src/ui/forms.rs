@@ -76,8 +76,11 @@ impl Operator {
         };
         self.fields = values
             .into_iter()
-            .map(|value| cx.new(|cx| InputState::new(w, cx).default_value(value)))
+            .map(|value| cx.new(|cx| TextField::new(value, w, cx)))
             .collect();
+        if let Some(first) = self.fields.first() {
+            w.focus(&first.focus_handle(cx), cx);
+        }
         self.page = page;
     }
     fn value(&self, i: usize, cx: &App) -> String {
@@ -92,7 +95,7 @@ impl Operator {
         };
         row()
             .child(div().w(px(290.)).child(label.to_owned()))
-            .child(div().flex_1().child(Input::new(input)))
+            .child(div().flex_1().child(input.clone()))
     }
     fn open_meeting(&mut self, kind: Kind, cx: &mut Context<Self>) {
         let Ok(date) = self.value(0, cx).parse() else {
@@ -114,9 +117,9 @@ impl Operator {
             .child(
                 row()
                     .children([Kind::Midweek, Kind::Weekend, Kind::Custom].map(|kind| {
-                        btn(cx, kind.label(), move |s, _, cx| s.open_meeting(kind, cx))
+                        self.btn(cx, kind.label(), move |s, _, cx| s.open_meeting(kind, cx))
                     }))
-                    .child(btn(cx, "Automatic", |s, _, cx| {
+                    .child(self.btn(cx, "Automatic", |s, _, cx| {
                         s.message.clear();
                         let (k, date) = select(Local::now().naive_local(), &s.config.slots);
                         s.load(s.config.library.resolve(k, date, &s.config.language), cx)
@@ -124,8 +127,8 @@ impl Operator {
             )
             .child(
                 row()
-                    .child(btn(cx, "Import JSON or XML", |s, _, cx| s.import(cx)))
-                    .child(btn(cx, "Cancel", |s, _, _| {
+                    .child(self.btn(cx, "Import JSON or XML", |s, _, cx| s.import(cx)))
+                    .child(self.btn(cx, "Cancel", |s, _, _| {
                         s.message.clear();
                         s.set_page(Page::Timer)
                     })),
@@ -137,7 +140,7 @@ impl Operator {
         for (i, t) in self.config.library.templates.iter().enumerate() {
             d = d.child(
                 row()
-                    .child(btn(cx, format!("Use {}", i + 1), move |s, _, cx| {
+                    .child(self.btn(cx, format!("Use {}", i + 1), move |s, _, cx| {
                         let Ok(date) = s.value(0, cx).parse() else {
                             s.message = "Enter a valid date.".into();
                             return;
@@ -258,22 +261,22 @@ impl Operator {
             .child(
                 row()
                     .child(
-                        btn(cx, "This session", |s, _, cx| {
+                        self.btn(cx, "This session", |s, _, cx| {
                             s.save_editor(SaveScope::Session, cx)
                         })
                         .primary(),
                     )
-                    .child(btn(cx, "Save for date", |s, _, cx| {
+                    .child(self.btn(cx, "Save for date", |s, _, cx| {
                         s.save_editor(SaveScope::Date, cx)
                     }))
-                    .child(btn(cx, "Save as default", |s, _, cx| {
+                    .child(self.btn(cx, "Save as default", |s, _, cx| {
                         s.save_editor(SaveScope::Default, cx)
                     }))
-                    .child(btn(cx, "Restore…", |s, _, _| {
+                    .child(self.btn(cx, "Restore…", |s, _, _| {
                         s.message.clear();
                         s.set_page(Page::Restore)
                     }))
-                    .child(btn(cx, "Cancel", |s, _, _| {
+                    .child(self.btn(cx, "Cancel", |s, _, _| {
                         s.message.clear();
                         s.draft = None;
                         s.set_page(Page::Timer)
@@ -282,7 +285,7 @@ impl Operator {
             .child(
                 row()
                     .child(self.field(0, "New custom template name").flex_1())
-                    .child(btn(cx, "Duplicate as template", |s, _, cx| {
+                    .child(self.btn(cx, "Duplicate as template", |s, _, cx| {
                         s.save_editor(SaveScope::Template, cx)
                     })),
             );
@@ -297,11 +300,11 @@ impl Operator {
                             .child(format!("{n}.  {}", p.title)),
                     )
                     .child(time(p.seconds))
-                    .child(btn(cx, format!("Edit {n}"), move |s, w, cx| {
+                    .child(self.btn(cx, format!("Edit {n}"), move |s, w, cx| {
                         s.go(Page::Part(i), w, cx)
                     }))
                     .child(
-                        btn(cx, format!("up-{i}"), move |s, _, _| {
+                        self.btn(cx, format!("up-{i}"), move |s, _, _| {
                             if let Some(d) = &mut s.draft {
                                 d.reorder(i, i.saturating_sub(1))
                             }
@@ -310,7 +313,7 @@ impl Operator {
                         .disabled(i == 0),
                     )
                     .child(
-                        btn(cx, format!("down-{i}"), move |s, _, _| {
+                        self.btn(cx, format!("down-{i}"), move |s, _, _| {
                             if let Some(d) = &mut s.draft {
                                 d.reorder(i, i + 1)
                             }
@@ -319,7 +322,7 @@ impl Operator {
                         .disabled(n == draft.parts.len()),
                     )
                     .child(
-                        btn(cx, format!("remove-{i}"), move |s, _, _| {
+                        self.btn(cx, format!("remove-{i}"), move |s, _, _| {
                             if let Some(d) = &mut s.draft
                                 && d.parts.len() > 1
                                 && i < d.parts.len()
@@ -335,7 +338,7 @@ impl Operator {
         let len = draft.parts.len();
         d.child(
             row().child(
-                btn(cx, "Add assignment", move |s, w, cx| {
+                self.btn(cx, "Add assignment", move |s, w, cx| {
                     s.go(Page::Part(len), w, cx)
                 })
                 .disabled(len >= MAX_PARTS),
@@ -423,7 +426,7 @@ impl Operator {
         Ok(())
     }
     pub(super) fn form_actions(&self, cx: &Context<Self>) -> Div {
-        let cancel = btn(cx, "Cancel", |s, w, cx| {
+        let cancel = self.btn(cx, "Cancel", |s, w, cx| {
             s.message.clear();
             if matches!(s.page, Page::Part(_) | Page::Restore) {
                 s.go(Page::Editor, w, cx)
@@ -431,12 +434,13 @@ impl Operator {
                 s.set_page(Page::Timer)
             }
         });
-        let save = btn(cx, "Apply", |s, w, cx| {
-            if let Err(e) = s.apply(w, cx) {
-                s.message = e
-            }
-        })
-        .primary();
+        let save = self
+            .btn(cx, "Apply", |s, w, cx| {
+                if let Err(e) = s.apply(w, cx) {
+                    s.message = e
+                }
+            })
+            .primary();
         row().child(save).child(cancel)
     }
     pub(super) fn form(&self, cx: &Context<Self>) -> Div {
@@ -447,7 +451,7 @@ impl Operator {
                     .child(title("Preferences"))
                     .child(
                         row()
-                            .child(btn(
+                            .child(self.btn(
                                 cx,
                                 if self.config.dark {
                                     "Use light theme"
@@ -460,7 +464,7 @@ impl Operator {
                                     s.save()
                                 },
                             ))
-                            .child(btn(
+                            .child(self.btn(
                                 cx,
                                 if self.config.bell {
                                     "Bell on"
@@ -472,7 +476,7 @@ impl Operator {
                                     s.save()
                                 },
                             ))
-                            .child(btn(cx, "Open data folder", |s, _, cx| {
+                            .child(self.btn(cx, "Open data folder", |s, _, cx| {
                                 cx.open_with_system(&s.store.dir)
                             })),
                     )
@@ -513,11 +517,11 @@ impl Operator {
                     .child("Remove this override and discard unsaved edits?")
                     .child(
                         row()
-                            .child(btn(cx, "Restore this date", |s, _, cx| {
-                                s.restore(false, cx)
-                            }))
-                            .child(btn(cx, "Restore default", |s, _, cx| s.restore(true, cx)))
-                            .child(btn(cx, "Cancel", |s, w, cx| s.go(Page::Editor, w, cx))),
+                            .child(
+                                self.btn(cx, "Restore this date", |s, _, cx| s.restore(false, cx)),
+                            )
+                            .child(self.btn(cx, "Restore default", |s, _, cx| s.restore(true, cx)))
+                            .child(self.btn(cx, "Cancel", |s, w, cx| s.go(Page::Editor, w, cx))),
                     );
             }
             _ => return d,

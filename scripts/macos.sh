@@ -37,5 +37,7 @@ plutil -lint "$bundle/Contents/Info.plist"
 codesign --force --sign - "$bundle"
 codesign --verify --strict "$bundle"
 cp LICENSE README.md "dist/$suffix/"
+mkdir -p "dist/$suffix/notices"
+cp notices/*.txt "dist/$suffix/notices/"
 cargo bundle-licenses --format json --output "dist/$suffix/THIRD-PARTY.json"
 (cd dist && ditto -c -k --sequesterRsrc "$suffix" "$zip" && shasum -a 256 "$zip" > "$zip.sha256")

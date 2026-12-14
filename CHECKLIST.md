@@ -22,4 +22,5 @@
 - [x] Replace `chrono` with `jiff`, isolate `CountdownView` tick redraws, single-task debounce speaker cursor hide and enable full LTO (arm64 5.65 MB, median 170 ms startup, 20 tests passing)
 - [ ] Repeat on a physical Windows x64 PC with native MSVC build and extended displays
 - [x] Build a responsive offline website with a timer demonstration and manual Pages workflow
-- [ ] Approve public distribution, publish verified releases and check signed-out downloads on Pages
+- [x] Publish the v0.1.0 evaluation release and verify signed-out downloads on Pages
+- [x] Add optional developer support to the website and GitHub funding configuration

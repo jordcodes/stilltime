@@ -39,7 +39,7 @@ small{display:block;font-weight:550;font-size:14px;color:var(--mute);margin-top:
 img{display:block;max-width:100%;height:auto}
 .scene img,.compact img{box-shadow:0 21px 50px -14px #10393240,0 5px 15px -6px #123f4033;border-radius:2% / 3%;position:relative}
 .scene .speaker{width:44%;position:absolute;right:-5%;bottom:-13%}
-#tour,#download,#setup{background:white}
+#tour,.section{background:white}
 #tour{position:relative}
 .demo,.compact{padding:94px 0;grid-template-columns:41% 49%;justify-content:space-between}
 h2{font-size:clamp(31px,3.2vw,46px);line-height:1.15}
@@ -57,6 +57,11 @@ h2+p,.demo p,.compact p,details p{margin-top:17px}
 .package span{margin-left:auto;font-size:14px;font-weight:550;white-space:nowrap}
 .package:last-of-type{margin-bottom:15px}
 #packages .checksums{display:inline-block;margin-top:18px}
+.section.support{grid-template-columns:1fr auto;align-items:center;gap:24px;padding:40px 0}
+.support h2{font-size:24px;letter-spacing:-.025em}
+.support p{margin-top:8px}
+.support .navlink{width:fit-content;text-decoration:none}
+.support .navlink:hover{background:var(--sky);border-color:var(--teal)}
 details:first-child{border:0}
 summary{padding:19px 0;font-weight:700;display:flex;align-items:center;justify-content:space-between;gap:20px}
 summary::-webkit-details-marker{display:none}
@@ -73,6 +78,7 @@ nav{gap:20px}
 .scene{margin-left:3%}
 }
 @media(max-width:760px){
+.section.support{grid-template-columns:100%;gap:18px}
 header{height:74px}
 .brand{font-size:21px;gap:8px}
 .brand img{width:32px}

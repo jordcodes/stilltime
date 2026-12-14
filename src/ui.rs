@@ -2,7 +2,9 @@ use crate::{ClockPulse, Kind, Operator, Page, Tone, digits, display, tone};
 use gpui::{prelude::*, *};
 use std::time::Instant;
 use stilltime::provider::{LocalFile, ScheduleProvider, duration};
+mod editor;
 mod forms;
+pub(crate) use editor::Editor;
 pub(crate) mod widgets;
 use widgets::{Button, Palette, TextField, ThemeGlobal, icon};
 
@@ -680,7 +682,7 @@ impl Operator {
                         )
                         .child(
                             self.btn(cx, "Edit", |s, w, cx| {
-                                s.draft = Some(s.schedule.clone());
+                                s.begin_edit(w, cx);
                                 s.go(Page::Editor, w, cx)
                             })
                             .ghost()
@@ -766,23 +768,67 @@ impl Render for Operator {
             .gap_0();
         let home = self.page == Page::Timer;
         let layout = Layout::for_size(w.viewport_size());
+        if self.page == Page::Editor {
+            if !self.message.is_empty() {
+                root = root.child(self.notice_bar(cx, true));
+            }
+            return root.child(self.editor(w, cx));
+        }
         if self.page == Page::Duration
-            && !layout.toolbar()
             && let Some(field) = self.fields.first()
         {
             return root.child(
                 div()
-                    .id("mini-duration")
+                    .id("duration")
+                    .px_2()
+                    .when(layout.toolbar(), |d| d.pt_12())
+                    .bg(rgb(p.bg))
+                    .on_key_down(cx.listener(|s, event: &KeyDownEvent, w, cx| {
+                        match event.keystroke.key.as_str() {
+                            "enter" if !event.is_held => {
+                                if let Err(e) = s.apply(w, cx) {
+                                    s.message = e;
+                                }
+                            }
+                            "escape" => {
+                                s.message.clear();
+                                s.set_page(Page::Timer);
+                            }
+                            _ => return,
+                        }
+                        cx.notify();
+                    }))
                     .flex_1()
                     .overflow_y_scroll()
                     .child(
-                        col()
+                        self.panel()
+                            .max_w(px(460.))
+                            .my_2()
+                            .mx_auto()
                             .p_3()
-                            .child(title("Set time (mm:ss)").text_size(px(16.)))
+                            .gap_2()
+                            .child(title("Set time").text_size(px(16.)))
+                            .child(div().text_sm().child("Minutes or m:ss · e.g. 5 or 5:30"))
+                            .when(layout.toolbar(), |d| {
+                                d.child("Resets this countdown only. Reset restores the schedule.")
+                            })
                             .child(field.clone())
                             .when(!self.message.is_empty(), |d| d.child(self.message.clone()))
                             .child(self.form_actions(cx)),
                     ),
+            );
+        }
+        if !layout.toolbar() && matches!(self.page, Page::Part(_) | Page::Restore) {
+            return root.child(
+                div()
+                    .id("compact-details")
+                    .overflow_y_scroll()
+                    .flex_1()
+                    .p_2()
+                    .when(!self.message.is_empty(), |el| {
+                        el.child(self.message.clone())
+                    })
+                    .child(self.form(cx)),
             );
         }
         if home && !layout.toolbar() {
@@ -847,7 +893,7 @@ impl Render for Operator {
         let content = match self.page {
             Page::Display => self.displays(cx),
             Page::Meetings => self.meetings(cx),
-            Page::Editor => self.editor(cx),
+
             _ => self.form(cx),
         };
         root.bg(rgb(p.bg)).child(

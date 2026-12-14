@@ -392,15 +392,23 @@ pub struct TextField {
     marked_range: Option<Range<usize>>,
     last_layout: Option<ShapedLine>,
     last_bounds: Option<Bounds<Pixels>>,
+    offset_x: Pixels,
     is_selecting: bool,
+    select_on_focus: bool,
 }
 
 impl TextField {
     pub fn new(initial: String, window: &mut Window, cx: &mut Context<Self>) -> Self {
         let len = initial.len();
         let focus_handle = cx.focus_handle().tab_stop(true);
-        cx.on_focus(&focus_handle, window, |_, _, cx| cx.notify())
-            .detach();
+        cx.on_focus(&focus_handle, window, |s: &mut Self, _, cx| {
+            if s.select_on_focus {
+                s.selected_range = 0..s.content.len();
+                s.selection_reversed = false;
+            }
+            cx.notify()
+        })
+        .detach();
         cx.on_blur(&focus_handle, window, |_, _, cx| cx.notify())
             .detach();
         #[cfg(target_os = "macos")]
@@ -423,7 +431,16 @@ impl TextField {
             marked_range: None,
             last_layout: None,
             last_bounds: None,
+            offset_x: px(0.),
             is_selecting: false,
+            select_on_focus: false,
+        }
+    }
+
+    pub fn duration(initial: String, w: &mut Window, cx: &mut Context<Self>) -> Self {
+        Self {
+            select_on_focus: true,
+            ..Self::new(initial, w, cx)
         }
     }
 
@@ -536,8 +553,9 @@ impl TextField {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        let first = !self.focus_handle.is_focused(window);
         window.focus(&self.focus_handle, cx);
-        if event.click_count >= 2 {
+        if event.click_count >= 2 || (first && self.select_on_focus) {
             self.is_selecting = false;
             self.move_to(0, window, cx);
             self.select_to(self.content.len(), window, cx);
@@ -610,7 +628,7 @@ impl TextField {
         if position.y > bounds.bottom() {
             return self.content.len();
         }
-        line.closest_index_for_x(position.x - bounds.left())
+        line.closest_index_for_x(position.x - bounds.left() + self.offset_x)
     }
 
     fn prev_char(&self, offset: usize) -> usize {
@@ -780,8 +798,14 @@ impl EntityInputHandler for TextField {
         }
         let range = self.range_from_utf16(&range_utf16);
         Some(Bounds::from_corners(
-            point(bounds.left() + line.x_for_index(range.start), bounds.top()),
-            point(bounds.left() + line.x_for_index(range.end), bounds.bottom()),
+            point(
+                bounds.left() - self.offset_x + line.x_for_index(range.start),
+                bounds.top(),
+            ),
+            point(
+                bounds.left() - self.offset_x + line.x_for_index(range.end),
+                bounds.bottom(),
+            ),
         ))
     }
 
@@ -808,7 +832,7 @@ impl EntityInputHandler for TextField {
         if line.text != self.content {
             return None;
         }
-        Some(self.offset_to_utf16(line.closest_index_for_x(line_point.x)))
+        Some(self.offset_to_utf16(line.closest_index_for_x(line_point.x + self.offset_x)))
     }
 }
 
@@ -824,6 +848,7 @@ struct FieldElement {
 }
 
 struct FieldPrepaint {
+    offset_x: Pixels,
     line: Option<ShapedLine>,
     cursor: Option<PaintQuad>,
     selection: Option<PaintQuad>,
@@ -908,13 +933,27 @@ impl Element for FieldElement {
         let line = window
             .text_system()
             .shape_line(content, font_size, &runs, None);
+        // Keep the caret visible in narrow title fields, including during IME input.
+        let offset_x = if input.focus_handle.is_focused(window) {
+            let x = line.x_for_index(cursor);
+            let width = (bounds.size.width - px(2.)).max(px(0.));
+            input
+                .offset_x
+                .min(x)
+                .min(line.width - width)
+                .max(x - width)
+                .max(px(0.))
+        } else {
+            px(0.)
+        };
+        let left = bounds.left() - offset_x;
         let (selection, cursor_quad) = if selected_range.is_empty() {
             let x = line.x_for_index(cursor);
             (
                 None,
                 Some(fill(
                     Bounds::new(
-                        point(bounds.left() + x, bounds.top()),
+                        point(left + x, bounds.top()),
                         size(px(2.), bounds.size.height),
                     ),
                     rgb(self.accent),
@@ -924,14 +963,8 @@ impl Element for FieldElement {
             (
                 Some(fill(
                     Bounds::from_corners(
-                        point(
-                            bounds.left() + line.x_for_index(selected_range.start),
-                            bounds.top(),
-                        ),
-                        point(
-                            bounds.left() + line.x_for_index(selected_range.end),
-                            bounds.bottom(),
-                        ),
+                        point(left + line.x_for_index(selected_range.start), bounds.top()),
+                        point(left + line.x_for_index(selected_range.end), bounds.bottom()),
                     ),
                     rgba((self.accent << 8) | 0x44),
                 )),
@@ -939,6 +972,7 @@ impl Element for FieldElement {
             )
         };
         FieldPrepaint {
+            offset_x,
             line: Some(line),
             cursor: cursor_quad,
             selection,
@@ -961,12 +995,14 @@ impl Element for FieldElement {
             ElementInputHandler::new(bounds, self.input.clone()),
             cx,
         );
-        if let Some(selection) = prepaint.selection.take() {
+        if focus_handle.is_focused(window)
+            && let Some(selection) = prepaint.selection.take()
+        {
             window.paint_quad(selection);
         }
         if let Some(line) = prepaint.line.take() {
             let _ = line.paint(
-                bounds.origin,
+                point(bounds.left() - prepaint.offset_x, bounds.top()),
                 window.line_height(),
                 TextAlign::Left,
                 None,
@@ -976,6 +1012,7 @@ impl Element for FieldElement {
             self.input.update(cx, |input, _| {
                 input.last_layout = Some(line);
                 input.last_bounds = Some(bounds);
+                input.offset_x = prepaint.offset_x;
             });
         }
         if focus_handle.is_focused(window)

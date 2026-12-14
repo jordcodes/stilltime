@@ -1,16 +1,7 @@
+use super::editor::parse_time;
 use super::*;
-use crate::{Clock, Part, id, select};
+use crate::{Clock, select};
 use jiff::{Zoned, civil::Time};
-use stilltime::schedule::MAX_PARTS;
-
-#[derive(Clone, Copy)]
-enum SaveScope {
-    Session,
-    Date,
-    Default,
-    Template,
-}
-
 fn parse_slot(input: &str) -> Result<(u32, Time), &'static str> {
     let err = "Use weekday 1–7 and 24-hour time, e.g. 3 19:00.";
     let mut parts = input.split_whitespace();
@@ -38,29 +29,19 @@ impl Operator {
         let values = match page {
             Page::Meetings => vec![self.date().to_string()],
             Page::Duration => vec![digits(self.part().seconds as i64)],
-            Page::Editor => vec![format!("{} copy", self.schedule.kind.label())],
             Page::Part(i) => {
-                let Some(d) = &self.draft else { return };
-                match d.parts.get(i) {
-                    Some(p) => vec![
-                        p.title.clone(),
-                        digits(p.seconds.into()),
-                        p.section.clone(),
-                        p.notes.clone(),
-                        p.warning.map(|v| v.to_string()).unwrap_or_default(),
-                        p.bell
-                            .map(|b| if b { "on" } else { "off" }.to_string())
-                            .unwrap_or_default(),
-                    ],
-                    None => vec![
-                        String::new(),
-                        digits(300),
-                        String::new(),
-                        String::new(),
-                        String::new(),
-                        String::new(),
-                    ],
-                }
+                let Some(row) = self.draft.as_ref().and_then(|d| d.rows.get(i)) else {
+                    return;
+                };
+                let p = &row.part;
+                vec![
+                    p.section.clone(),
+                    p.notes.clone(),
+                    p.warning.map(|v| v.to_string()).unwrap_or_default(),
+                    p.bell
+                        .map(|b| if b { "on" } else { "off" }.to_string())
+                        .unwrap_or_default(),
+                ]
             }
             Page::Settings => {
                 let c = &self.config;
@@ -76,7 +57,15 @@ impl Operator {
         };
         self.fields = values
             .into_iter()
-            .map(|value| cx.new(|cx| TextField::new(value, w, cx)))
+            .map(|value| {
+                cx.new(|cx| {
+                    if page == Page::Duration {
+                        TextField::duration(value, w, cx)
+                    } else {
+                        TextField::new(value, w, cx)
+                    }
+                })
+            })
             .collect();
         if let Some(first) = self.fields.first() {
             w.focus(&first.focus_handle(cx), cx);
@@ -93,6 +82,9 @@ impl Operator {
         let Some(input) = self.fields.get(i) else {
             return row();
         };
+        if matches!(self.page, Page::Part(_)) {
+            return col().gap_1().child(label.to_owned()).child(input.clone());
+        }
         row()
             .child(div().w(px(290.)).child(label.to_owned()))
             .child(div().flex_1().child(input.clone()))
@@ -215,180 +207,38 @@ impl Operator {
         })
         .detach()
     }
-    fn save_editor(&mut self, scope: SaveScope, cx: &mut Context<Self>) {
-        let Some(mut draft) = self.draft.clone() else {
-            return;
-        };
-        if let Err(e) = draft.validate() {
-            self.message = e;
-            return;
-        }
-        self.message.clear();
-        match scope {
-            SaveScope::Date | SaveScope::Default => {
-                draft.source = "Local schedule".into();
-                self.config
-                    .library
-                    .save(draft.clone(), matches!(scope, SaveScope::Default));
-                self.save()
-            }
-            SaveScope::Template => {
-                let name = self.value(0, cx);
-                if name.is_empty() {
-                    self.message = "Name the template first.".into();
-                    return;
-                }
-                draft = draft.duplicate_with_source(name);
-                let mut template = draft.clone();
-                template.date = None;
-                self.config.library.templates.push(template);
-                self.save()
-            }
-            SaveScope::Session => draft.source = "Session only".into(),
-        }
-        self.load(draft, cx)
-    }
-    pub(super) fn editor(&self, cx: &Context<Self>) -> Div {
-        let Some(draft) = &self.draft else {
-            return col();
-        };
-        let mut d = col()
-            .child(title(format!(
-                "Edit {}  ·  {}",
-                draft.kind.label(),
-                self.date()
-            )))
-            .child(
-                row()
-                    .child(
-                        self.btn(cx, "This session", |s, _, cx| {
-                            s.save_editor(SaveScope::Session, cx)
-                        })
-                        .primary(),
-                    )
-                    .child(self.btn(cx, "Save for date", |s, _, cx| {
-                        s.save_editor(SaveScope::Date, cx)
-                    }))
-                    .child(self.btn(cx, "Save as default", |s, _, cx| {
-                        s.save_editor(SaveScope::Default, cx)
-                    }))
-                    .child(self.btn(cx, "Restore…", |s, _, _| {
-                        s.message.clear();
-                        s.set_page(Page::Restore)
-                    }))
-                    .child(self.btn(cx, "Cancel", |s, _, _| {
-                        s.message.clear();
-                        s.draft = None;
-                        s.set_page(Page::Timer)
-                    })),
-            )
-            .child(
-                row()
-                    .child(self.field(0, "New custom template name").flex_1())
-                    .child(self.btn(cx, "Duplicate as template", |s, _, cx| {
-                        s.save_editor(SaveScope::Template, cx)
-                    })),
-            );
-        for (i, p) in draft.parts.iter().enumerate() {
-            let n = i + 1;
-            d = d.child(
-                row()
-                    .child(
-                        div()
-                            .flex_1()
-                            .truncate()
-                            .child(format!("{n}.  {}", p.title)),
-                    )
-                    .child(time(p.seconds))
-                    .child(self.btn(cx, format!("Edit {n}"), move |s, w, cx| {
-                        s.go(Page::Part(i), w, cx)
-                    }))
-                    .child(
-                        self.btn(cx, format!("up-{i}"), move |s, _, _| {
-                            if let Some(d) = &mut s.draft {
-                                d.reorder(i, i.saturating_sub(1))
-                            }
-                        })
-                        .label("↑")
-                        .disabled(i == 0),
-                    )
-                    .child(
-                        self.btn(cx, format!("down-{i}"), move |s, _, _| {
-                            if let Some(d) = &mut s.draft {
-                                d.reorder(i, i + 1)
-                            }
-                        })
-                        .label("↓")
-                        .disabled(n == draft.parts.len()),
-                    )
-                    .child(
-                        self.btn(cx, format!("remove-{i}"), move |s, _, _| {
-                            if let Some(d) = &mut s.draft
-                                && d.parts.len() > 1
-                                && i < d.parts.len()
-                            {
-                                d.parts.remove(i);
-                            }
-                        })
-                        .label("Remove")
-                        .disabled(draft.parts.len() == 1),
-                    ),
-            )
-        }
-        let len = draft.parts.len();
-        d.child(
-            row().child(
-                self.btn(cx, "Add assignment", move |s, w, cx| {
-                    s.go(Page::Part(len), w, cx)
-                })
-                .disabled(len >= MAX_PARTS),
-            ),
-        )
-    }
-    fn apply(&mut self, w: &mut Window, cx: &mut Context<Self>) -> Result<(), String> {
+    pub(super) fn apply(&mut self, w: &mut Window, cx: &mut Context<Self>) -> Result<(), String> {
         let v = |i| self.value(i, cx);
         match self.page {
             Page::Part(i) => {
-                let title = v(0);
-                let seconds = duration(&v(1))?;
-                let section = v(2);
-                let notes = v(3);
-                let warning = match v(4).as_str() {
+                let section = v(0);
+                let notes = v(1);
+                let warning = match v(2).as_str() {
                     "" => None,
-                    t => Some(t.parse().map_err(|_| "Enter warning seconds.")?),
+                    t => Some(
+                        t.parse()
+                            .ok()
+                            .filter(|n| *n <= stilltime::timer::MAX_SECONDS)
+                            .ok_or("Enter warning seconds from 0 to 86400.")?,
+                    ),
                 };
-                let bell = match v(5).to_ascii_lowercase().as_str() {
+                let bell = match v(3).to_ascii_lowercase().as_str() {
                     "" => None,
                     "on" => Some(true),
                     "off" => Some(false),
                     _ => return Err("Use on, off or blank for bell.".into()),
                 };
-                let Some(draft) = &mut self.draft else {
-                    return Ok(());
-                };
-                let mut updated = draft.clone();
-                let part = Part {
-                    id: updated
-                        .parts
-                        .get(i)
-                        .map(|p| p.id.clone())
-                        .unwrap_or_else(id),
-                    title,
-                    seconds,
-                    section,
-                    notes,
-                    warning,
-                    bell,
-                };
-                if i == updated.parts.len() {
-                    updated.parts.push(part)
-                } else if i < updated.parts.len() {
-                    updated.parts[i] = part
-                } else {
-                    return Err("Assignment no longer exists.".into());
+                if section.len() > stilltime::schedule::MAX_SHORT_TEXT
+                    || notes.len() > stilltime::schedule::MAX_NOTES_TEXT
+                {
+                    return Err("Shorten the section or notes.".into());
                 }
-                updated.validate()?;
-                *draft = updated;
+                if let Some(row) = self.draft.as_mut().and_then(|d| d.rows.get_mut(i)) {
+                    row.part.section = section;
+                    row.part.notes = notes;
+                    row.part.warning = warning;
+                    row.part.bell = bell;
+                }
                 self.go(Page::Editor, w, cx);
                 return Ok(());
             }
@@ -412,7 +262,7 @@ impl Operator {
                 self.notify_clock(cx);
             }
             Page::Duration => {
-                let seconds = duration(&v(0))?;
+                let seconds = parse_time(&v(0))?;
                 if seconds == 0 {
                     return Err("Enter a positive duration.".into());
                 }
@@ -495,24 +345,11 @@ impl Operator {
                     "Overtime colour",
                 ]
             }
-            Page::Part(_) => {
+            Page::Part(i) => {
                 d = d
-                    .child(title("Assignment"))
-                    .child("00:00 is untimed. Blank warnings and bells use defaults.");
-                &[
-                    "Title",
-                    "Duration (mm:ss)",
-                    "Section",
-                    "Notes",
-                    "Warning in seconds",
-                    "Bell (on / off)",
-                ]
-            }
-            Page::Duration => {
-                d = d
-                    .child(title("Set a one-time duration"))
-                    .child("This resets the current countdown. Reset returns to the schedule.");
-                &["Duration (mm:ss)"]
+                    .child(title(format!("Assignment {} · Details", i + 1)))
+                    .child("Blank warnings and bells use defaults.");
+                &["Section", "Notes", "Warning in seconds", "Bell (on / off)"]
             }
             Page::Restore => {
                 return d
@@ -520,6 +357,7 @@ impl Operator {
                     .child("Remove this override and discard unsaved edits?")
                     .child(
                         row()
+                            .flex_wrap()
                             .child(
                                 self.btn(cx, "Restore this date", |s, _, cx| s.restore(false, cx)),
                             )

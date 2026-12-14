@@ -13,7 +13,7 @@ use std::{
     time::{Duration, Instant},
 };
 use stilltime::{
-    schedule::{Kind, Part, Schedule, id, select},
+    schedule::{Kind, Part, Schedule, select},
     store::{Config, Store},
     timer::{Phase, Timer as Clock, Tone, digits, tone},
 };
@@ -69,7 +69,7 @@ struct Operator {
     generation: u64,
     platform: Rc<dyn Platform>,
     resize: Option<Task<()>>,
-    draft: Option<Schedule>,
+    draft: Option<ui::Editor>,
 }
 impl Operator {
     fn date(&self) -> Date {

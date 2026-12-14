@@ -41,3 +41,10 @@ Start a short countdown with speaker preview. Drag the operator to minimum width
 ### Optimised x64 rehearsal on VMPal
 
 The release from 898ec5a was cross-built with the existing guest-compiled shaders. Verified SHA-256 of the desktop executable against the Mac build. All 19 Windows tests passed in the guest. Ran the release with `--practice`, opened, hid and reopened the speaker, entered 00:15 using Ctrl+A and keyboard input, paused and resumed, and observed matching amber countdown and red +00:01 overtime. Reset and moved to an untimed song, which blanked the speaker. Checked Start and Pause at minimum size and restored the snapped split layout. The test used one virtual monitor and windowed preview. Physical fullscreen, hot-plug and live media workloads remain open.
+
+## Schedule editing in practice mode
+
+- [ ] Run `cargo run -- --practice`. Edit multiple rows using Tab and Shift+Tab past the viewport. Try 5, 5:30 and 0. Check the total and confirm 5:75 blocks saving and identifies the row.
+- [ ] Add an assignment, change details, reorder, remove and undo. Check that edits follow the row. Resize to 260 × 200 and scroll through the editor, then enlarge it.
+- [ ] Start a one-time countdown, edit a different row, move the active row, then apply for this session. Verify both windows continue without a restart. Repeat while paused. Check that the active duration and removal stay locked until reset.
+- [ ] In Set time, press Escape to discard and Enter to apply. Reset should restore the scheduled duration.

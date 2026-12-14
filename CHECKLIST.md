@@ -25,3 +25,5 @@
 - [x] Publish the v0.1.0 evaluation release and verify signed-out downloads on Pages
 - [x] Keep optional developer support on the website only, beside the main download and below the packages
 - [x] Check download and support buttons at six viewport widths and version published CSS and JavaScript
+- [x] Edit assignments and durations inline with live totals, keyboard navigation, undo removal and stable selection. Verified in macOS practice mode down to 260 × 200 after resizing, plus a two-window countdown rehearsal and 22 automated tests.
+- [ ] Repeat the inline editing and one-time duration checks on Windows, including high DPI and keyboard navigation.

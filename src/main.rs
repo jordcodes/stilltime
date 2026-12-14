@@ -1,5 +1,7 @@
 #![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
 mod display;
+#[cfg(target_os = "macos")]
+gpui::actions!(stilltime, [Quit]);
 #[cfg(feature = "smoke")]
 mod smoke;
 mod ui;
@@ -169,6 +171,10 @@ impl Operator {
         .detach();
         cx.observe_window_bounds(w, |s, w, cx| {
             if let WindowBounds::Windowed(b) = w.window_bounds() {
+                s.config.operator_monitor = w
+                    .display(cx)
+                    .and_then(|d| d.uuid().ok())
+                    .map(|id| id.to_string());
                 s.config.bounds = Some(
                     [
                         b.origin.x,
@@ -237,20 +243,37 @@ fn main() -> std::io::Result<()> {
     let isolated = tempfile::tempdir()?;
     #[cfg(feature = "smoke")]
     let store = Store::open(isolated.path().to_owned())?;
-    #[cfg(not(feature = "smoke"))]
-    let dirs = directories::ProjectDirs::from("org", "StillTime", "StillTime")
+    let _dirs = directories::ProjectDirs::from("org", "StillTime", "StillTime")
         .ok_or_else(|| std::io::Error::other("No application data directory"))?;
     #[cfg(not(feature = "smoke"))]
-    let store = Store::open(dirs.data_local_dir().into())?;
+    let store = Store::open(_dirs.data_local_dir().into())?;
     let (config, message) = store.load()?;
     let platform = gpui_platform::current_platform(false);
     Application::with_platform(platform.clone()).run(move |cx| {
         gpui_component::init(cx);
-        let bounds = display::operator_bounds(config.bounds, cx);
+        #[cfg(target_os = "macos")]
+        {
+            cx.on_action(|_: &Quit, cx| cx.quit());
+            cx.bind_keys([KeyBinding::new("cmd-q", Quit, None)]);
+            cx.set_menus(
+                [Menu::new("StillTime").items([MenuItem::action("Quit StillTime", Quit)])],
+            );
+        }
+        let display_id = config
+            .operator_monitor
+            .as_ref()
+            .and_then(|id| {
+                cx.displays()
+                    .into_iter()
+                    .find(|d| d.uuid().is_ok_and(|u| u.to_string() == *id))
+            })
+            .map(|d| d.id());
+        let bounds = display::operator_bounds(config.bounds, display_id, cx);
         cx.activate(true);
         cx.open_window(
             WindowOptions {
                 window_bounds: Some(WindowBounds::Windowed(bounds)),
+                display_id,
                 window_min_size: Some(size(px(820.), px(580.))),
                 ..Default::default()
             },

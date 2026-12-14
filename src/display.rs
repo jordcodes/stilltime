@@ -1,5 +1,9 @@
 use super::*;
-pub fn operator_bounds(saved: Option<[i32; 4]>, cx: &App) -> Bounds<Pixels> {
+pub fn operator_bounds(
+    saved: Option<[i32; 4]>,
+    monitor: Option<DisplayId>,
+    cx: &App,
+) -> Bounds<Pixels> {
     if let Some([x, y, width, height]) = saved {
         let b = Bounds::new(
             point(px(x as f32), px(y as f32)),
@@ -10,12 +14,13 @@ pub fn operator_bounds(saved: Option<[i32; 4]>, cx: &App) -> Bounds<Pixels> {
             && cx
                 .displays()
                 .iter()
+                .filter(|d| Some(d.id()) == monitor)
                 .any(|d| d.bounds().contains(&b.origin) && d.bounds().contains(&b.bottom_right()))
         {
             return b;
         }
     }
-    Bounds::centered(None, size(px(1040.), px(690.)), cx)
+    Bounds::centered(monitor, size(px(1040.), px(690.)), cx)
 }
 pub struct Speaker {
     owner: Entity<Operator>,

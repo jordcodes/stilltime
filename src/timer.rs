@@ -47,7 +47,8 @@ impl Timer {
         }
     }
     pub fn adjust(&mut self, delta: i32) {
-        self.limit = self.limit.saturating_add_signed(delta).min(86400)
+        let floor = u32::from(!self.started && self.limit > 0);
+        self.limit = self.limit.saturating_add_signed(delta).clamp(floor, 86400)
     }
     pub fn read(&self, now: Instant) -> (Phase, i64) {
         let left = self.limit as i64 - self.spent(now).as_secs() as i64;

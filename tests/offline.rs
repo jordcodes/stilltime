@@ -95,3 +95,34 @@ fn storage() {
         assert!(!msg.is_empty());
     }
 }
+
+#[test]
+fn practice_template_is_valid_and_reusable() {
+    let s: Schedule = serde_json::from_str(include_str!("../docs/example.json")).unwrap();
+    s.validate().unwrap();
+    let mut lib = Library::default();
+    lib.import(s.clone());
+    let resolved = lib.resolve(Kind::Custom, date(), "en");
+    assert_eq!(resolved.date, Some(date()));
+    assert_eq!(resolved.parts, s.parts);
+    assert_eq!(resolved.parts[1].seconds, 0);
+}
+#[test]
+fn duration_bounds() {
+    assert_eq!(duration("24:00:00").unwrap(), 86400);
+    for d in ["24:00:01", "60:99", "-1:00", "999999999:00", "2:2:2:2"] {
+        assert!(duration(d).is_err())
+    }
+}
+#[test]
+fn one_bell_even_after_extension() {
+    use std::time::{Duration, Instant};
+    let mut timer = stilltime::timer::Timer::new(5);
+    let start = Instant::now();
+    timer.adjust(-60);
+    assert_eq!(timer.read(start).1, 1);
+    timer.toggle(start);
+    assert!(timer.bell_due(start + Duration::from_secs(1)));
+    timer.adjust(60);
+    assert!(!timer.bell_due(start + Duration::from_secs(70)));
+}

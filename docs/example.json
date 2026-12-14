@@ -1,0 +1,12 @@
+{
+  "id": "practice",
+  "kind": "Custom",
+  "date": null,
+  "language": "en",
+  "source": "Local practice template",
+  "parts": [
+    {"id":"a","title":"Microphone check","seconds":20,"section":"Setup","warning":10,"bell":false},
+    {"id":"b","title":"Change speaker","seconds":0},
+    {"id":"c","title":"Rehearsal","seconds":120,"notes":"Confirm digits are readable at the lectern."}
+  ]
+}

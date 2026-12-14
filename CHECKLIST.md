@@ -21,3 +21,5 @@
 - [x] Run optimised cross-built x64 release and all 19 tests in Windows 11 ARM64 VMPal after removing `gpui-component`
 - [x] Replace `chrono` with `jiff`, isolate `CountdownView` tick redraws, single-task debounce speaker cursor hide and enable full LTO (arm64 5.65 MB, median 170 ms startup, 20 tests passing)
 - [ ] Repeat on a physical Windows x64 PC with native MSVC build and extended displays
+- [x] Build a responsive offline website with a timer demonstration and manual Pages workflow
+- [ ] Approve public distribution, publish verified releases and check signed-out downloads on Pages

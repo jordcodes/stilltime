@@ -53,3 +53,7 @@ cargo install cargo-bundle-licenses --version 5.0.0 --locked
 For Windows run `cargo build --release --locked` for target/release/stilltime.exe or `.\scripts\windows.ps1` in PowerShell for the portable ZIP. On macOS run `./scripts/macos.sh`. Packages and hashes appear under dist. Build on each native architecture for distribution. CI runs the same checks and packages. Pushing a matching version tag invokes publication. Review licences, signing and physical test results first.
 
 [Architecture](docs/architecture.md) · [Rehearsal](docs/testing.md) · [Performance](docs/performance.md) · [Contributing](CONTRIBUTING.md) · [MIT licence](LICENSE)
+
+## Download website
+
+See the [website guide](docs/website.md) for local previews, verified download bundles and manual GitHub Pages deployment.

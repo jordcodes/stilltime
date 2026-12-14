@@ -98,17 +98,6 @@ impl Operator {
         });
         cx.notify()
     }
-    fn theme(&self, cx: &mut App) {
-        Theme::change(
-            if self.config.dark {
-                ThemeMode::Dark
-            } else {
-                ThemeMode::Light
-            },
-            None,
-            cx,
-        )
-    }
     fn new(
         store: Store,
         config: Config,

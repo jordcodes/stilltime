@@ -68,7 +68,8 @@ impl Render for Speaker {
             .justify_center()
             .bg(rgb(bg))
             .text_color(rgb(tint))
-            .font_family(mono())
+            .font_family(digit_face())
+            .font_features(tabular())
             .font_weight(FontWeight::BOLD)
             .text_size(px(font))
             .line_height(px(font * 1.18))
@@ -79,8 +80,15 @@ impl Render for Speaker {
             .on_mouse_move(cx.listener(|s, _, w, cx| s.hide_later(w, cx)))
     }
 }
-pub fn mono() -> &'static str {
-    if cfg!(windows) { "Consolas" } else { "Menlo" }
+pub fn tabular() -> FontFeatures {
+    FontFeatures(std::sync::Arc::new(vec![("tnum".into(), 1)]))
+}
+pub fn digit_face() -> &'static str {
+    if cfg!(windows) {
+        "Segoe UI"
+    } else {
+        "Helvetica Neue"
+    }
 }
 impl Operator {
     pub fn route(&mut self, cx: &mut Context<Self>) {

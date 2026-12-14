@@ -3,8 +3,11 @@ fn main() {
         println!("cargo:rerun-if-changed=assets/StillTime.ico");
         println!("cargo:rerun-if-changed=assets/windows.rc");
         // GPUI loads the application icon from Windows resource 1.
-        embed_resource::compile("assets/windows.rc", embed_resource::ParamsIncludeDirs(["assets"]))
-            .manifest_required()
-            .expect("compile StillTime application icon");
+        embed_resource::compile(
+            "assets/windows.rc",
+            embed_resource::ParamsIncludeDirs(["assets"]),
+        )
+        .manifest_required()
+        .expect("compile StillTime application icon");
     }
 }

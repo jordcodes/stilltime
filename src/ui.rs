@@ -1,11 +1,55 @@
 use super::*;
 use gpui_component::{
-    Disableable,
+    Disableable, Icon,
     button::{Button, ButtonVariants},
     input::Input,
 };
 use stilltime::provider::{LocalFile, ScheduleProvider, duration};
 mod forms;
+
+macro_rules! symbol {
+    ($name:literal) => {
+        Icon::empty().data(include_bytes!(concat!("../assets/icons/", $name, ".svg")))
+    };
+}
+
+fn brand() -> Div {
+    // Use the same geometry as the application icon without waiting for an
+    // asynchronous image decode before the first countdown frame.
+    let mark = div()
+        .relative()
+        .size(px(30.))
+        .rounded(px(7.))
+        .bg(rgb(0x0d2e36))
+        .child(
+            svg()
+                .data(include_bytes!("../assets/mark-ring.svg"))
+                .size_full()
+                .text_color(rgb(0x5ce3bd)),
+        )
+        .children([11.5, 16.5].map(|x| {
+            div()
+                .absolute()
+                .top(px(11.5))
+                .left(px(x))
+                .w(px(2.5))
+                .h(px(8.))
+                .rounded_full()
+                .bg(white())
+        }))
+        .child(
+            div()
+                .absolute()
+                .top(px(6.5))
+                .left(px(20.5))
+                .size(px(3.))
+                .rounded_full()
+                .bg(rgb(0xffba4a)),
+        );
+    row()
+        .child(mark)
+        .child(title("StillTime").text_size(px(18.)))
+}
 
 fn row() -> Div {
     div().flex().items_center().gap_2()
@@ -27,7 +71,8 @@ fn btn(
     let label = label.into();
     Button::new(label.clone())
         .label(label)
-        .h(px(38.))
+        .h(px(36.))
+        .rounded(px(7.))
         .on_click(cx.listener(move |s, _, w, cx| {
             s.message.clear();
             action(s, w, cx);
@@ -42,11 +87,44 @@ fn time(n: u32) -> String {
     }
 }
 impl Operator {
+    pub(super) fn theme(&self, cx: &mut App) {
+        let dark = self.config.dark;
+        Theme::change(
+            if dark {
+                ThemeMode::Dark
+            } else {
+                ThemeMode::Light
+            },
+            None,
+            cx,
+        );
+        let [_, surface, line, ink, _, selected] = self.palette();
+        Theme::update(cx, |theme| {
+            let c = &mut theme.colors;
+            c.primary = rgb(self.accent()).into();
+            c.primary_hover = rgb(if dark { 0x92e4cf } else { 0x07594f }).into();
+            c.primary_active = rgb(if dark { 0x55bea7 } else { 0x06463e }).into();
+            c.primary_foreground = rgb(if dark { 0x102b28 } else { 0xffffff }).into();
+            c.button_primary = c.primary;
+            c.button_primary_hover = c.primary_hover;
+            c.button_primary_active = c.primary_active;
+            c.button_primary_foreground = c.primary_foreground;
+            c.ring = c.primary;
+            c.background = rgb(surface).into();
+            c.foreground = rgb(ink).into();
+            c.border = rgb(line).into();
+            c.accent = rgb(selected).into();
+            c.accent_foreground = rgb(ink).into();
+        });
+    }
+    fn accent(&self) -> u32 {
+        if self.config.dark { 0x76dac2 } else { 0x086b5e }
+    }
     fn palette(&self) -> [u32; 6] {
         if self.config.dark {
-            [0x16191e, 0x20242b, 0x343a44, 0xf2f4f7, 0xb3bccb, 0x174941]
+            [0x1d2327, 0x161b1e, 0x354147, 0xf1f5f5, 0xaebbc0, 0x18443d]
         } else {
-            [0xf4f6f8, 0xffffff, 0xdfe4e9, 0x17232d, 0x586779, 0xdaf2ea]
+            [0xf6f8f9, 0xffffff, 0xdce3e6, 0x17272d, 0x52636c, 0xd9f1ea]
         }
     }
     fn panel(&self) -> Div {
@@ -64,7 +142,7 @@ impl Operator {
         self.route(cx)
     }
     fn home(&self, w: &Window, cx: &Context<Self>) -> Div {
-        let [_, _, line, ink, muted, selected] = self.palette();
+        let [rail, _, line, ink, muted, selected] = self.palette();
         let (phase, left) = self.timer.read(Instant::now());
         let timed = self.part().seconds > 0;
         let warning = self.part().warning.unwrap_or(self.config.warning);
@@ -82,9 +160,10 @@ impl Operator {
         };
         #[cfg(feature = "smoke")]
         eprintln!("operator {label}");
-        let font = ((f32::from(w.viewport_size().width) * 0.53 - 64.)
+        let compact = w.viewport_size().height < px(630.);
+        let font = ((f32::from(w.viewport_size().width) * 0.55 - 52.)
             / (label.len().max(5) as f32 * 0.64))
-            .clamp(48., 154.);
+            .clamp(48., if compact { 124. } else { 166. });
         let status = if !timed {
             "Untimed".into()
         } else if phase == Phase::Idle {
@@ -92,25 +171,55 @@ impl Operator {
         } else {
             format!("{phase:?}")
         };
-        let timer = self
-            .panel()
+        let timer = col()
             .flex_1()
             .min_w_0()
+            .px_5()
             .items_center()
             .justify_center()
-            .gap_4()
-            .child(div().text_color(rgb(muted)).child(format!(
-                "{} of {}   /   {status}",
-                self.index + 1,
-                self.schedule.parts.len()
-            )))
-            .child(title(self.part().title.clone()).max_w_full().truncate())
+            .gap(px(if compact { 10. } else { 16. }))
+            .child(
+                col()
+                    .gap_1()
+                    .items_center()
+                    .max_w_full()
+                    .child(
+                        title(self.part().title.clone())
+                            .text_size(px(23.))
+                            .max_w_full()
+                            .truncate(),
+                    )
+                    .child(
+                        row()
+                            .text_color(rgb(muted))
+                            .text_sm()
+                            .child(div().size(px(8.)).rounded_full().bg(rgb(
+                                if self.timer.active() {
+                                    if left <= warning as i64 {
+                                        color
+                                    } else {
+                                        self.accent()
+                                    }
+                                } else {
+                                    muted
+                                },
+                            )))
+                            .child(status.clone())
+                            .child(div().h(px(14.)).w_px().bg(rgb(line)).mx_1())
+                            .child(format!(
+                                "{} of {}",
+                                self.index + 1,
+                                self.schedule.parts.len()
+                            )),
+                    ),
+            )
             .child(
                 div()
-                    .font_family(display::mono())
+                    .font_family(display::digit_face())
+                    .font_features(display::tabular())
                     .text_size(px(font))
-                    .line_height(px(font * 1.22))
-                    .font_weight(FontWeight::BOLD)
+                    .line_height(px(font * 1.13))
+                    .font_weight(FontWeight::SEMIBOLD)
                     .text_color(rgb(color))
                     .id("countdown")
                     .role(Role::Timer)
@@ -119,22 +228,31 @@ impl Operator {
             )
             .child(
                 row()
+                    .gap_0()
+                    .rounded_lg()
+                    .border_1()
+                    .border_color(rgb(line))
                     .child(
                         btn(cx, "− 1 min", |s, _, cx| {
                             s.timer.adjust(-60);
                             s.tick(cx)
                         })
+                        .ghost()
                         .disabled(!timed),
                     )
+                    .child(div().w_px().h_4().bg(rgb(line)))
                     .child(
                         btn(cx, "Set time", |s, w, cx| s.go(Page::Duration, w, cx))
+                            .ghost()
                             .disabled(!timed),
                     )
+                    .child(div().w_px().h_4().bg(rgb(line)))
                     .child(
                         btn(cx, "+ 1 min", |s, _, cx| {
                             s.timer.adjust(60);
                             s.tick(cx)
                         })
+                        .ghost()
                         .disabled(!timed),
                     ),
             )
@@ -145,6 +263,9 @@ impl Operator {
                         btn(cx, "Previous", |s, _, cx| {
                             s.choose(s.index.saturating_sub(1), cx)
                         })
+                        .ghost()
+                        .icon(symbol!("chevron-left"))
+                        .w(px(108.))
                         .disabled(self.index == 0),
                     )
                     .child(
@@ -163,16 +284,28 @@ impl Operator {
                             },
                         )
                         .primary()
-                        .w(px(114.))
+                        .icon(if self.timer.active() {
+                            symbol!("pause")
+                        } else {
+                            symbol!("play")
+                        })
+                        .w(px(148.))
                         .h(px(48.))
                         .disabled(!timed),
                     )
                     .child(
                         btn(cx, "Next", |s, _, cx| s.choose(s.index + 1, cx))
+                            .ghost()
+                            .w(px(108.))
+                            .child(symbol!("chevron-right"))
                             .disabled(self.index + 1 == self.schedule.parts.len()),
                     ),
             )
-            .child(btn(cx, "Reset", |s, _, cx| s.reset(cx)).ghost())
+            .child(
+                btn(cx, "Reset", |s, _, cx| s.reset(cx))
+                    .ghost()
+                    .icon(symbol!("rotate-ccw")),
+            )
             .when(!self.part().notes.is_empty(), |d| {
                 d.child(
                     div()
@@ -199,16 +332,22 @@ impl Operator {
                     .p_3()
                     .flex_shrink_0()
                     .cursor_pointer()
-                    .hover(|d| d.bg(rgb(line)))
-                    .when(current, |d| d.bg(rgb(selected)))
+                    .when(!current, |d| d.hover(|d| d.bg(rgb(line))))
+                    .when(current, |d| {
+                        d.bg(rgb(selected)).text_color(rgb(self.accent()))
+                    })
                     .on_click(cx.listener(move |s, _, _, cx| s.choose(i, cx)))
-                    .child(div().text_color(rgb(muted)).w_5().child(
-                        if self.done.contains(&p.id) && !current {
-                            "✓".into()
-                        } else {
-                            format!("{:02}", i + 1)
-                        },
-                    ))
+                    .child(
+                        div()
+                            .text_sm()
+                            .text_color(rgb(if current { self.accent() } else { muted }))
+                            .w_5()
+                            .child(if self.done.contains(&p.id) && !current {
+                                symbol!("check").into_any_element()
+                            } else {
+                                div().child(format!("{:02}", i + 1)).into_any_element()
+                            }),
+                    )
                     .child(
                         col()
                             .gap_0()
@@ -217,7 +356,11 @@ impl Operator {
                             .child(
                                 div()
                                     .truncate()
-                                    .font_weight(FontWeight::MEDIUM)
+                                    .font_weight(if current {
+                                        FontWeight::SEMIBOLD
+                                    } else {
+                                        FontWeight::MEDIUM
+                                    })
                                     .child(p.title.clone()),
                             )
                             .when(!p.section.is_empty(), |d| {
@@ -230,45 +373,57 @@ impl Operator {
                                 )
                             }),
                     )
-                    .child(div().text_color(rgb(muted)).child(time(p.seconds)))
+                    .child(
+                        div()
+                            .text_color(rgb(if current { self.accent() } else { muted }))
+                            .font_features(display::tabular())
+                            .child(time(p.seconds)),
+                    )
             }));
-        let schedule = self
-            .panel()
-            .w(relative(0.4))
-            .child(row().justify_between().child(title("Schedule")).child(btn(
-                cx,
-                "Edit",
-                |s, w, cx| {
-                    s.draft = Some(s.schedule.clone());
-                    s.go(Page::Editor, w, cx)
-                },
-            )))
+        let schedule = col()
+            .bg(rgb(rail))
+            .gap_2()
+            .border_l_1()
+            .border_color(rgb(line))
+            .p_5()
+            .w(relative(0.39))
+            .child(
+                row()
+                    .justify_between()
+                    .child(title("Schedule").text_size(px(18.)))
+                    .child(
+                        btn(cx, "Edit", |s, w, cx| {
+                            s.draft = Some(s.schedule.clone());
+                            s.go(Page::Editor, w, cx)
+                        })
+                        .ghost()
+                        .icon(symbol!("pencil")),
+                    ),
+            )
             .child(
                 div()
+                    .text_sm()
                     .text_color(rgb(muted))
                     .truncate()
                     .child(self.schedule.source.clone()),
             )
-            .child(list)
+            .child(list.mt_2())
             .child(
                 row()
                     .border_t_1()
                     .border_color(rgb(line))
                     .pt_3()
                     .justify_between()
+                    .text_color(rgb(muted))
+                    .font_weight(FontWeight::MEDIUM)
                     .child("Total timed")
                     .child(digits(total.into())),
             );
-        div()
-            .flex()
-            .gap_4()
-            .flex_1()
-            .min_h_0()
-            .child(timer)
-            .child(schedule)
+        div().flex().flex_1().min_h_0().child(timer).child(schedule)
     }
     fn displays(&self, cx: &Context<Self>) -> Div {
         let mut d = col()
+            .items_start()
             .child(title("Speaker display"))
             .child("Choose an extended display. Preview opens a normal window.")
             .child(btn(cx, "Windowed preview", |s, _, cx| s.show(None, cx)));
@@ -314,43 +469,75 @@ impl Operator {
 }
 impl Render for Operator {
     fn render(&mut self, w: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let [bg, _, _, ink, _, _] = self.palette();
+        let [bg, surface, line, ink, _, _] = self.palette();
         let mut root = col()
             .size_full()
-            .bg(rgb(bg))
+            .bg(rgb(surface))
             .text_color(rgb(ink))
             .text_size(px(15.))
-            .p_5()
-            .gap_4();
+            .gap_0();
         let home = self.page == Page::Timer;
-        let mut header = row().child(title("StillTime")).child(div().flex_1());
+        let mut header = row()
+            .bg(rgb(surface))
+            .h(px(68.))
+            .flex_shrink_0()
+            .px_5()
+            .border_b_1()
+            .border_color(rgb(line))
+            .child(brand());
         if home {
             header = header
-                .child(btn(
-                    cx,
-                    format!(
-                        "{:?}  ·  {}",
-                        self.schedule.kind,
-                        self.date().format("%a %d %b")
-                    ),
-                    |s, w, cx| s.go(Page::Meetings, w, cx),
-                ))
-                .child(btn(cx, "Display", |s, w, cx| s.go(Page::Display, w, cx)))
-                .child(btn(cx, "Settings", |s, w, cx| s.go(Page::Settings, w, cx)))
+                .child(div().h_6().w_px().mx_2().bg(rgb(line)))
+                .child(
+                    btn(
+                        cx,
+                        format!(
+                            "{:?}  ·  {}",
+                            self.schedule.kind,
+                            self.date().format("%a %d %b")
+                        ),
+                        |s, w, cx| s.go(Page::Meetings, w, cx),
+                    )
+                    .ghost()
+                    .icon(symbol!("calendar")),
+                )
+                .child(div().flex_1())
+                .child(
+                    btn(cx, "Display", |s, w, cx| s.go(Page::Display, w, cx))
+                        .ghost()
+                        .icon(symbol!("monitor")),
+                )
+                .child(
+                    btn(cx, "Settings", |s, w, cx| s.go(Page::Settings, w, cx))
+                        .ghost()
+                        .icon(symbol!("settings")),
+                )
+        } else {
+            header = header.child(div().flex_1());
         }
-        header = header.child(btn(
-            cx,
-            if self.config.visible {
-                "Hide speaker"
+        header = header.child(
+            btn(
+                cx,
+                if self.config.visible {
+                    "Hide speaker"
+                } else {
+                    "Show speaker"
+                },
+                |s, _, cx| s.toggle_output(cx),
+            )
+            .icon(if self.config.visible {
+                symbol!("eye-off")
             } else {
-                "Show speaker"
-            },
-            |s, _, cx| s.toggle_output(cx),
-        ));
+                symbol!("eye")
+            }),
+        );
         root = root.child(header);
         if !self.message.is_empty() {
             root = root.child(
                 row()
+                    .px_5()
+                    .py_2()
+                    .bg(rgb(bg))
                     .child(div().flex_1().child(self.message.clone()))
                     .child(btn(cx, "Dismiss", |_, _, _| {})),
             )
@@ -364,8 +551,9 @@ impl Render for Operator {
             Page::Editor => self.editor(cx),
             _ => self.form(cx),
         };
-        root.child(
+        root.bg(rgb(bg)).child(
             self.panel()
+                .m_5()
                 .id(("content", self.fields.len()))
                 .flex_1()
                 .overflow_y_scroll()

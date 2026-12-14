@@ -65,6 +65,9 @@ impl Render for Speaker {
             .font_weight(FontWeight::BOLD)
             .text_size(px(font))
             .line_height(px(font * 1.18))
+            .id("speaker-clock")
+            .role(Role::Timer)
+            .aria_label(label.clone())
             .child(label)
             .on_mouse_move(cx.listener(|s, _, w, cx| s.hide_later(w, cx)))
     }
@@ -98,6 +101,11 @@ impl Operator {
             return;
         }
         let id = target.as_ref().map(|d| d.id());
+        if id.is_some() && (id == self.operator_display || self.operator_display.is_none()) {
+            self.message =
+                "Move StillTime to another monitor before using this one fullscreen.".into();
+            return;
+        }
         let owner = cx.entity();
         let bounds = WindowBounds::centered(id, size(px(600.), px(320.)), cx);
         let task = cx.open_window(
@@ -140,6 +148,11 @@ impl Operator {
                             })
                             .unwrap_or(false);
                         if placed {
+                            if s.message.starts_with("Speaker display unavailable")
+                                || s.message.starts_with("Move StillTime")
+                            {
+                                s.message.clear()
+                            }
                             s.output = Some(h)
                         } else if s.generation == generation {
                             s.message =

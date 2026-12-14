@@ -34,6 +34,7 @@ struct Operator {
     page: Page,
     fields: Vec<Entity<InputState>>,
     message: String,
+    operator_display: Option<DisplayId>,
     output: Option<WindowHandle<display::Speaker>>,
     generation: u64,
     platform: Rc<dyn Platform>,
@@ -117,7 +118,10 @@ impl Operator {
         let timer = stilltime::timer::Timer::new(schedule.parts[0].seconds);
         let weak = cx.weak_entity();
         cx.observe_displays(move |_, cx| {
-            let _ = weak.update(cx, |s, cx| s.route(cx));
+            let weak = weak.clone();
+            cx.defer(move |cx| {
+                let _ = weak.update(cx, |s, cx| s.route(cx));
+            });
         })
         .detach();
         let main = w.window_handle().window_id();
@@ -127,21 +131,36 @@ impl Operator {
                 cx.quit();
                 return;
             }
-            let _ = weak.update(cx, |s, cx| {
-                if s.output.is_some_and(|h| h.window_id() == id) {
-                    s.output = None;
-                    s.config.visible = false;
-                    s.save();
-                    cx.notify()
-                }
+            let weak = weak.clone();
+            cx.defer(move |cx| {
+                let _ = weak.update(cx, |s, cx| {
+                    if s.output.is_some_and(|h| h.window_id() == id) {
+                        s.output = None;
+                        s.config.visible = false;
+                        s.save();
+                        cx.notify()
+                    }
+                });
             });
+        })
+        .detach();
+        cx.observe_window_display(w, |s, w, cx| {
+            s.operator_display = w.display(cx).map(|d| d.id());
+            if s.config.visible && s.config.display.is_some() {
+                s.route(cx)
+            }
         })
         .detach();
         cx.observe_window_bounds(w, |s, w, cx| {
             if let WindowBounds::Windowed(b) = w.window_bounds() {
                 s.config.bounds = Some(
-                    [b.origin.x, b.origin.y, b.size.width, b.size.height]
-                        .map(|v| f32::from(v) as i32),
+                    [
+                        b.origin.x,
+                        b.origin.y,
+                        w.viewport_size().width,
+                        w.viewport_size().height,
+                    ]
+                    .map(|v| f32::from(v) as i32),
                 );
                 s.resize = Some(cx.spawn(async move |this, cx| {
                     cx.background_executor()
@@ -168,6 +187,7 @@ impl Operator {
             page: Page::Timer,
             fields: vec![],
             message,
+            operator_display: w.display(cx).map(|d| d.id()),
             output: None,
             generation: 0,
             platform,

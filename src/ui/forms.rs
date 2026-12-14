@@ -112,27 +112,51 @@ impl Operator {
         let kind = self.schedule.kind;
         let date = self.date();
         let language = self.config.language.clone();
-        cx.spawn(async move|this,cx|{
- let result=match picker.await{
- Ok(Ok(Some(paths))) if !paths.is_empty()=>cx.background_executor().spawn(async move{LocalFile{path:&paths[0],kind,date,language:&language}.load()}).await,
- Ok(Ok(_))=>return,
- _=>Err("Unable to open file picker.".into())
- };
- let _=this.update(cx,|s,cx|{
- match result{
- Err(e)=>{s.store.log(&e);s.message=e}
- Ok(imported)=>{
- let kind=imported.kind;let day=imported.date.unwrap_or(date);
- let conflict=s.config.library.import(imported.clone());
- let resolved=s.config.library.resolve(kind,day,&s.config.language);
- if conflict||resolved.id!=imported.id||resolved.parts!=imported.parts{
- s.message="Import cached. Your local or date-specific version is still active. Use Edit → Restore to review.".into()
- }
- s.save();s.load(resolved,cx);
- }}
- cx.notify()
- });
- }).detach()
+        cx.spawn(async move |this, cx| {
+            let result = match picker.await {
+                Ok(Ok(Some(paths))) if !paths.is_empty() => {
+                    cx.background_executor()
+                        .spawn(async move {
+                            LocalFile {
+                                path: &paths[0],
+                                kind,
+                                date,
+                                language: &language,
+                            }
+                            .load()
+                        })
+                        .await
+                }
+                Ok(Ok(_)) => return,
+                _ => Err("Unable to open file picker.".into()),
+            };
+            let _ = this.update(cx, |s, cx| {
+                match result {
+                    Err(e) => {
+                        s.store.log(&e);
+                        s.message = e
+                    }
+                    Ok(imported) => {
+                        let kind = imported.kind;
+                        let day = imported.date.unwrap_or(date);
+                        let conflict = s.config.library.import(imported.clone());
+                        let resolved = s.config.library.resolve(kind, day, &s.config.language);
+                        if conflict
+                            || resolved.id != imported.id
+                            || resolved.parts != imported.parts
+                        {
+                            s.message =
+                                "Import cached. Local edits kept. Use Edit → Restore to switch."
+                                    .into()
+                        }
+                        s.save();
+                        s.load(resolved, cx);
+                    }
+                }
+                cx.notify()
+            });
+        })
+        .detach()
     }
     fn save_editor(&mut self, scope: usize, cx: &mut Context<Self>) {
         let Some(mut draft) = self.draft.clone() else {
@@ -341,24 +365,87 @@ impl Operator {
         })
         .primary();
         let mut d = col();
-        let labels:&[_]=match self.page{
- Page::Settings=>{
- d=d.child(title("Preferences")).child(row().child(btn(cx,if self.config.dark{"Use light theme"}else{"Use dark theme"},|s,_,cx|{s.config.dark=!s.config.dark;s.theme(cx);s.save()}))
- .child(btn(cx,if self.config.bell{"Bell on"}else{"Bell off"},|s,_,_|{s.config.bell=!s.config.bell;s.save()}))
- .child(btn(cx,"Open data folder",|s,_,cx|cx.open_with_system(&s.store.dir))))
- .child("Monday = 1, Sunday = 7. Use 24-hour local time.");
- &["Schedule language","Midweek day and time","Weekend day and time","Warning in seconds","Speaker digits","Speaker background","Warning colour","Overtime colour"]
- }
- Page::Part(_)=>{
- d=d.child(title("Assignment")).child("Use 00:00 for an untimed item. Leave warning and bell blank to inherit preferences.");
- &["Title","Duration (mm:ss)","Section","Notes","Warning in seconds","Bell (on / off)"]
- }
- Page::Duration=>{d=d.child(title("Set a one-time duration")).child("This resets the current countdown. Reset returns to the schedule.");&["Duration (mm:ss)"]}
- Page::Restore=>{
- return d.child(title("Restore schedule?")).child("Discard edits and remove the selected local override. The latest cached import takes priority over the default.").child(row().child(btn(cx,"Restore this date",|s,_,cx|s.restore(false,cx))).child(btn(cx,"Restore default",|s,_,cx|s.restore(true,cx))).child(cancel))
- }
- _=>return d
- };
+        let labels: &[_] = match self.page {
+            Page::Settings => {
+                d = d
+                    .child(title("Preferences"))
+                    .child(
+                        row()
+                            .child(btn(
+                                cx,
+                                if self.config.dark {
+                                    "Use light theme"
+                                } else {
+                                    "Use dark theme"
+                                },
+                                |s, _, cx| {
+                                    s.config.dark = !s.config.dark;
+                                    s.theme(cx);
+                                    s.save()
+                                },
+                            ))
+                            .child(btn(
+                                cx,
+                                if self.config.bell {
+                                    "Bell on"
+                                } else {
+                                    "Bell off"
+                                },
+                                |s, _, _| {
+                                    s.config.bell = !s.config.bell;
+                                    s.save()
+                                },
+                            ))
+                            .child(btn(cx, "Open data folder", |s, _, cx| {
+                                cx.open_with_system(&s.store.dir)
+                            })),
+                    )
+                    .child("Monday = 1, Sunday = 7. Use 24-hour local time.");
+                &[
+                    "Schedule language",
+                    "Midweek day and time",
+                    "Weekend day and time",
+                    "Warning in seconds",
+                    "Speaker digits",
+                    "Speaker background",
+                    "Warning colour",
+                    "Overtime colour",
+                ]
+            }
+            Page::Part(_) => {
+                d = d
+                    .child(title("Assignment"))
+                    .child("00:00 is untimed. Blank warnings and bells use defaults.");
+                &[
+                    "Title",
+                    "Duration (mm:ss)",
+                    "Section",
+                    "Notes",
+                    "Warning in seconds",
+                    "Bell (on / off)",
+                ]
+            }
+            Page::Duration => {
+                d = d
+                    .child(title("Set a one-time duration"))
+                    .child("This resets the current countdown. Reset returns to the schedule.");
+                &["Duration (mm:ss)"]
+            }
+            Page::Restore => {
+                return d
+                    .child(title("Restore schedule?"))
+                    .child("Remove this override and discard unsaved edits?")
+                    .child(
+                        row()
+                            .child(btn(cx, "Restore this date", |s, _, cx| {
+                                s.restore(false, cx)
+                            }))
+                            .child(btn(cx, "Restore default", |s, _, cx| s.restore(true, cx)))
+                            .child(cancel),
+                    );
+            }
+            _ => return d,
+        };
         for (i, label) in labels.iter().enumerate() {
             d = d.child(self.field(i, label))
         }

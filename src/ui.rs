@@ -110,6 +110,9 @@ impl Operator {
                     .line_height(px(font * 1.22))
                     .font_weight(FontWeight::BOLD)
                     .text_color(rgb(color))
+                    .id("countdown")
+                    .role(Role::Timer)
+                    .aria_label(format!("{} {status} {label}", self.part().title))
                     .child(label),
             )
             .child(
@@ -188,6 +191,8 @@ impl Operator {
                 let current = i == self.index;
                 row()
                     .id(("assignment", i))
+                    .role(Role::Button)
+                    .aria_label(format!("{} {}", p.title, time(p.seconds)))
                     .rounded_md()
                     .p_3()
                     .flex_shrink_0()

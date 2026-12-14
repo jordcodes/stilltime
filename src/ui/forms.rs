@@ -1,0 +1,377 @@
+use super::*;
+use chrono::NaiveTime;
+
+impl Operator {
+    pub(super) fn go(&mut self, page: Page, w: &mut Window, cx: &mut Context<Self>) {
+        let values = match page {
+            Page::Meetings => vec![self.date().to_string()],
+            Page::Duration => vec![digits(self.part().seconds as i64)],
+            Page::Editor => vec![format!("{:?} copy", self.schedule.kind)],
+            Page::Part(i) => {
+                let Some(d) = &self.draft else { return };
+                let blank = Part::new("", 300);
+                let p = d.parts.get(i).unwrap_or(&blank);
+                vec![
+                    p.title.clone(),
+                    digits(p.seconds.into()),
+                    p.section.clone(),
+                    p.notes.clone(),
+                    p.warning.map(|v| v.to_string()).unwrap_or_default(),
+                    p.bell
+                        .map(|b| if b { "on" } else { "off" }.to_string())
+                        .unwrap_or_default(),
+                ]
+            }
+            Page::Settings => {
+                let c = &self.config;
+                let mut v = vec![c.language.clone()];
+                for slot in &c.slots {
+                    v.push(format!("{} {}", slot.day, slot.time.format("%H:%M")))
+                }
+                v.push(c.warning.to_string());
+                v.extend(c.colors.map(|c| format!("#{c:06X}")));
+                v
+            }
+            _ => vec![],
+        };
+        self.fields = values
+            .into_iter()
+            .map(|value| cx.new(|cx| InputState::new(w, cx).default_value(value)))
+            .collect();
+        self.page = page;
+    }
+    fn value(&self, i: usize, cx: &App) -> String {
+        self.fields[i].read(cx).value().trim().to_string()
+    }
+    fn field(&self, i: usize, label: &str) -> Div {
+        row()
+            .child(div().w(px(290.)).child(label.to_owned()))
+            .child(div().flex_1().child(Input::new(&self.fields[i])))
+    }
+    fn open_meeting(&mut self, kind: Kind, cx: &mut Context<Self>) {
+        let Ok(date) = self.value(0, cx).parse() else {
+            self.message = "Enter a date as YYYY-MM-DD.".into();
+            return;
+        };
+        self.load(
+            self.config
+                .library
+                .resolve(kind, date, &self.config.language),
+            cx,
+        )
+    }
+    pub(super) fn meetings(&self, cx: &Context<Self>) -> Div {
+        let mut d = col()
+            .child(title("Choose a meeting"))
+            .child(self.field(0, "Meeting date (YYYY-MM-DD)"))
+            .child(
+                row()
+                    .children([Kind::Midweek, Kind::Weekend, Kind::Custom].map(|kind| {
+                        btn(cx, format!("{kind:?}"), move |s, _, cx| {
+                            s.open_meeting(kind, cx)
+                        })
+                    }))
+                    .child(btn(cx, "Automatic", |s, _, cx| {
+                        let (k, date) = select(Local::now().naive_local(), &s.config.slots);
+                        s.load(s.config.library.resolve(k, date, &s.config.language), cx)
+                    })),
+            )
+            .child(
+                row()
+                    .child(btn(cx, "Import JSON or XML", |s, _, cx| s.import(cx)))
+                    .child(btn(cx, "Cancel", |s, _, _| s.page = Page::Timer)),
+            )
+            .child("JSON uses its meeting details. Open the target meeting before importing XML.");
+        if !self.config.library.templates.is_empty() {
+            d = d.child(title("Local templates"))
+        }
+        for (i, t) in self.config.library.templates.iter().enumerate() {
+            d = d.child(
+                row()
+                    .child(btn(cx, format!("Use {}", i + 1), move |s, _, cx| {
+                        let Ok(date) = s.value(0, cx).parse() else {
+                            s.message = "Enter a valid date.".into();
+                            return;
+                        };
+                        let mut template = s.config.library.templates[i].clone();
+                        template.date = Some(date);
+                        s.load(template, cx)
+                    }))
+                    .child(t.source.clone()),
+            )
+        }
+        d
+    }
+    fn import(&mut self, cx: &mut Context<Self>) {
+        let picker = cx.prompt_for_paths(PathPromptOptions {
+            files: true,
+            directories: false,
+            multiple: false,
+            prompt: None,
+        });
+        let kind = self.schedule.kind;
+        let date = self.date();
+        let language = self.config.language.clone();
+        cx.spawn(async move|this,cx|{
+ let result=match picker.await{
+ Ok(Ok(Some(paths))) if !paths.is_empty()=>cx.background_executor().spawn(async move{LocalFile{path:&paths[0],kind,date,language:&language}.load()}).await,
+ Ok(Ok(_))=>return,
+ _=>Err("Unable to open file picker.".into())
+ };
+ let _=this.update(cx,|s,cx|{
+ match result{
+ Err(e)=>{s.store.log(&e);s.message=e}
+ Ok(imported)=>{
+ let kind=imported.kind;let day=imported.date.unwrap_or(date);
+ let conflict=s.config.library.import(imported.clone());
+ let resolved=s.config.library.resolve(kind,day,&s.config.language);
+ if conflict||resolved.id!=imported.id||resolved.parts!=imported.parts{
+ s.message="Import cached. Your local or date-specific version is still active. Use Edit → Restore to review.".into()
+ }
+ s.save();s.load(resolved,cx);
+ }}
+ cx.notify()
+ });
+ }).detach()
+    }
+    fn save_editor(&mut self, scope: usize, cx: &mut Context<Self>) {
+        let Some(mut draft) = self.draft.clone() else {
+            return;
+        };
+        if let Err(e) = draft.validate() {
+            self.message = e;
+            return;
+        }
+        match scope {
+            1 | 2 => {
+                draft.source = "Local schedule".into();
+                self.config.library.save(draft.clone(), scope == 2);
+                self.save()
+            }
+            3 => {
+                let name = self.value(0, cx);
+                if name.is_empty() {
+                    self.message = "Name the template first.".into();
+                    return;
+                }
+                draft = draft.duplicate();
+                draft.source = name;
+                let mut template = draft.clone();
+                template.date = None;
+                self.config.library.templates.push(template);
+                self.save()
+            }
+            _ => draft.source = "Session only".into(),
+        }
+        self.load(draft, cx)
+    }
+    pub(super) fn editor(&self, cx: &Context<Self>) -> Div {
+        let Some(draft) = &self.draft else {
+            return col();
+        };
+        let mut d = col()
+            .child(title(format!("Edit {:?}  ·  {}", draft.kind, self.date())))
+            .child(
+                row()
+                    .child(btn(cx, "This session", |s, _, cx| s.save_editor(0, cx)).primary())
+                    .child(btn(cx, "Save for date", |s, _, cx| s.save_editor(1, cx)))
+                    .child(btn(cx, "Save as default", |s, _, cx| s.save_editor(2, cx)))
+                    .child(btn(cx, "Restore…", |s, _, _| s.page = Page::Restore))
+                    .child(btn(cx, "Cancel", |s, _, _| {
+                        s.draft = None;
+                        s.page = Page::Timer
+                    })),
+            )
+            .child(
+                row()
+                    .child(self.field(0, "New custom template name").flex_1())
+                    .child(btn(cx, "Duplicate as template", |s, _, cx| {
+                        s.save_editor(3, cx)
+                    })),
+            );
+        for (i, p) in draft.parts.iter().enumerate() {
+            let n = i + 1;
+            d = d.child(
+                row()
+                    .child(
+                        div()
+                            .flex_1()
+                            .truncate()
+                            .child(format!("{n}.  {}", p.title)),
+                    )
+                    .child(time(p.seconds))
+                    .child(btn(cx, format!("Edit {n}"), move |s, w, cx| {
+                        s.go(Page::Part(i), w, cx)
+                    }))
+                    .child(
+                        btn(cx, format!("up-{i}"), move |s, _, _| {
+                            if let Some(d) = &mut s.draft {
+                                d.reorder(i, i.saturating_sub(1))
+                            }
+                        })
+                        .label("↑")
+                        .disabled(i == 0),
+                    )
+                    .child(
+                        btn(cx, format!("down-{i}"), move |s, _, _| {
+                            if let Some(d) = &mut s.draft {
+                                d.reorder(i, i + 1)
+                            }
+                        })
+                        .label("↓")
+                        .disabled(n == draft.parts.len()),
+                    )
+                    .child(
+                        btn(cx, format!("remove-{i}"), move |s, _, _| {
+                            if let Some(d) = &mut s.draft {
+                                d.parts.remove(i);
+                            }
+                        })
+                        .label("Remove")
+                        .disabled(draft.parts.len() == 1),
+                    ),
+            )
+        }
+        let len = draft.parts.len();
+        d.child(
+            row().child(
+                btn(cx, "Add assignment", move |s, w, cx| {
+                    s.go(Page::Part(len), w, cx)
+                })
+                .disabled(len >= 200),
+            ),
+        )
+    }
+    fn apply(&mut self, w: &mut Window, cx: &mut Context<Self>) -> Result<(), String> {
+        let v = |i| self.value(i, cx);
+        match self.page {
+            Page::Part(i) => {
+                let title = v(0);
+                let seconds = duration(&v(1))?;
+                let section = v(2);
+                let notes = v(3);
+                let warning = match v(4).as_str() {
+                    "" => None,
+                    t => Some(t.parse().map_err(|_| "Enter warning seconds.")?),
+                };
+                let bell = match v(5).as_str() {
+                    "" => None,
+                    "on" => Some(true),
+                    "off" => Some(false),
+                    _ => return Err("Use on, off or blank for bell.".into()),
+                };
+                let Some(draft) = &mut self.draft else {
+                    return Ok(());
+                };
+                let mut updated = draft.clone();
+                let part = Part {
+                    id: updated
+                        .parts
+                        .get(i)
+                        .map(|p| p.id.clone())
+                        .unwrap_or_else(id),
+                    title,
+                    seconds,
+                    section,
+                    notes,
+                    warning,
+                    bell,
+                };
+                if i == updated.parts.len() {
+                    updated.parts.push(part)
+                } else {
+                    updated.parts[i] = part
+                }
+                updated.validate()?;
+                *draft = updated;
+                self.go(Page::Editor, w, cx);
+                return Ok(());
+            }
+            Page::Settings => {
+                let mut c = self.config.clone();
+                c.language = v(0);
+                for (i, slot) in c.slots.iter_mut().enumerate() {
+                    let input = v(i + 1);
+                    let err = "Use weekday 1–7 and 24-hour time, e.g. 3 19:00.";
+                    let (day, time) = input.split_once(' ').ok_or(err)?;
+                    slot.day = day.parse().map_err(|_| err)?;
+                    slot.time = NaiveTime::parse_from_str(time, "%H:%M").map_err(|_| err)?
+                }
+                c.warning = v(3).parse().map_err(|_| "Use seconds for the warning.")?;
+                for (i, color) in c.colors.iter_mut().enumerate() {
+                    let hex = v(i + 4);
+                    let hex = hex.trim_start_matches('#');
+                    let err = "Use six hex digits, e.g. #FFBB22.";
+                    if hex.len() != 6 {
+                        return Err(err.into());
+                    }
+                    *color = u32::from_str_radix(hex, 16).map_err(|_| err)?
+                }
+                if !c.valid() {
+                    return Err("Check language, weekdays and warning seconds.".into());
+                }
+                self.config = c;
+                self.save();
+            }
+            Page::Duration => {
+                let seconds = duration(&v(0))?;
+                if seconds == 0 {
+                    return Err("Enter a positive duration.".into());
+                }
+                self.wake = None;
+                self.timer = stilltime::timer::Timer::new(seconds);
+            }
+            _ => {}
+        }
+        self.page = Page::Timer;
+        Ok(())
+    }
+    pub(super) fn form(&self, cx: &Context<Self>) -> Div {
+        let cancel = btn(cx, "Cancel", |s, w, cx| {
+            if matches!(s.page, Page::Part(_) | Page::Restore) {
+                s.go(Page::Editor, w, cx)
+            } else {
+                s.page = Page::Timer
+            }
+        });
+        let save = btn(cx, "Apply", |s, w, cx| {
+            if let Err(e) = s.apply(w, cx) {
+                s.message = e
+            }
+        })
+        .primary();
+        let mut d = col();
+        let labels:&[_]=match self.page{
+ Page::Settings=>{
+ d=d.child(title("Preferences")).child(row().child(btn(cx,if self.config.dark{"Use light theme"}else{"Use dark theme"},|s,_,cx|{s.config.dark=!s.config.dark;s.theme(cx);s.save()}))
+ .child(btn(cx,if self.config.bell{"Bell on"}else{"Bell off"},|s,_,_|{s.config.bell=!s.config.bell;s.save()}))
+ .child(btn(cx,"Open data folder",|s,_,cx|cx.open_with_system(&s.store.dir))))
+ .child("Monday = 1, Sunday = 7. Use 24-hour local time.");
+ &["Schedule language","Midweek day and time","Weekend day and time","Warning in seconds","Speaker digits","Speaker background","Warning colour","Overtime colour"]
+ }
+ Page::Part(_)=>{
+ d=d.child(title("Assignment")).child("Use 00:00 for an untimed item. Leave warning and bell blank to inherit preferences.");
+ &["Title","Duration (mm:ss)","Section","Notes","Warning in seconds","Bell (on / off)"]
+ }
+ Page::Duration=>{d=d.child(title("Set a one-time duration")).child("This resets the current countdown. Reset returns to the schedule.");&["Duration (mm:ss)"]}
+ Page::Restore=>{
+ return d.child(title("Restore schedule?")).child("Discard edits and remove the selected local override. The latest cached import takes priority over the default.").child(row().child(btn(cx,"Restore this date",|s,_,cx|s.restore(false,cx))).child(btn(cx,"Restore default",|s,_,cx|s.restore(true,cx))).child(cancel))
+ }
+ _=>return d
+ };
+        for (i, label) in labels.iter().enumerate() {
+            d = d.child(self.field(i, label))
+        }
+        d.child(row().child(save).child(cancel))
+    }
+    fn restore(&mut self, default: bool, cx: &mut Context<Self>) {
+        let k = self.schedule.kind;
+        let date = self.date();
+        self.config.library.restore(k, (!default).then_some(date));
+        self.save();
+        self.load(
+            self.config.library.resolve(k, date, &self.config.language),
+            cx,
+        )
+    }
+}

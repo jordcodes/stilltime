@@ -27,6 +27,7 @@ struct Operator {
     config: Config,
     schedule: Schedule,
     index: usize,
+    scroll: ScrollHandle,
     done: HashSet<String>,
     timer: stilltime::timer::Timer,
     wake: Option<Task<()>>,
@@ -58,6 +59,7 @@ impl Operator {
         self.schedule = s;
         self.done.clear();
         self.index = 0;
+        self.scroll.scroll_to_item(0);
         self.page = Page::Timer;
         self.draft = None;
         self.reset(cx)
@@ -75,6 +77,7 @@ impl Operator {
             self.done.insert(self.part().id.clone());
         }
         self.index = i;
+        self.scroll.scroll_to_item(i);
         self.reset(cx)
     }
     fn tick(&mut self, cx: &mut Context<Self>) {
@@ -158,6 +161,7 @@ impl Operator {
             config,
             schedule,
             index: 0,
+            scroll: ScrollHandle::new(),
             done: HashSet::new(),
             timer,
             wake: None,

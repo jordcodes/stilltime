@@ -27,3 +27,6 @@ smoke = []
 [target.'cfg(target_os = "macos")'.dependencies]
 raw-window-handle = "0.6"
 objc2-app-kit = {version="0.3",default-features=false,features=["NSView"]}
+
+[build-dependencies]
+embed-resource = "3"

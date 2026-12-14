@@ -32,6 +32,8 @@ struct Operator {
     schedule: Schedule,
     index: usize,
     scroll: ScrollHandle,
+    pinned: bool,
+    collapsed: bool,
     done: HashSet<String>,
     timer: stilltime::timer::Timer,
     wake: Option<Task<()>>,
@@ -192,6 +194,8 @@ impl Operator {
             schedule,
             index: 0,
             scroll: ScrollHandle::new(),
+            pinned: false,
+            collapsed: false,
             done: HashSet::new(),
             timer,
             wake: None,
@@ -228,15 +232,23 @@ fn bell() {
     }
 }
 fn main() -> std::io::Result<()> {
-    #[cfg(feature = "smoke")]
-    let isolated = tempfile::tempdir()?;
-    #[cfg(feature = "smoke")]
-    let store = Store::open(isolated.path().to_owned())?;
-    let _dirs = directories::ProjectDirs::from("org", "StillTime", "StillTime")
-        .ok_or_else(|| std::io::Error::other("No application data directory"))?;
-    #[cfg(not(feature = "smoke"))]
-    let store = Store::open(_dirs.data_local_dir().into())?;
-    let (config, message) = store.load()?;
+    let practice = std::env::args_os().any(|arg| arg == "--practice");
+    let isolated = (practice || cfg!(feature = "smoke"))
+        .then(tempfile::tempdir)
+        .transpose()?;
+    let store = if let Some(dir) = &isolated {
+        Store::open(dir.path().to_owned())?
+    } else {
+        let dirs = directories::ProjectDirs::from("org", "StillTime", "StillTime")
+            .ok_or_else(|| std::io::Error::other("No application data directory"))?;
+        Store::open(dirs.data_local_dir().into())?
+    };
+    let (mut config, message) = store.load()?;
+    if practice {
+        let mut sample: Schedule = serde_json::from_str(include_str!("../docs/practice.json"))?;
+        sample.kind = select(Local::now().naive_local(), &config.slots).0;
+        config.library.import(sample);
+    }
     let platform = gpui_platform::current_platform(false);
     Application::with_platform(platform.clone()).run(move |cx| {
         gpui_component::init(cx);
@@ -270,11 +282,19 @@ fn main() -> std::io::Result<()> {
                 ..Default::default()
             },
             move |w, cx| {
-                w.set_window_title("StillTime");
+                w.set_window_title(if practice {
+                    "StillTime · Practice (temporary)"
+                } else {
+                    "StillTime"
+                });
                 let view = cx.new(|cx| Operator::new(store, config, message, platform, w, cx));
                 view.update(cx, |s, cx| s.theme(cx));
                 #[cfg(feature = "smoke")]
-                smoke::start(&view, cx);
+                {
+                    assert!(display::pin(w, true).is_some());
+                    assert!(display::pin(w, false).is_some());
+                    smoke::start(&view, cx);
+                }
                 cx.new(|cx| Root::new(view, w, cx))
             },
         )

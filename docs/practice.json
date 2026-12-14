@@ -1,0 +1,23 @@
+{
+  "id": "local-rehearsal",
+  "kind": "Midweek",
+  "date": null,
+  "language": "en",
+  "source": "Practice only · sample timings",
+  "parts": [
+    {"id":"welcome","title":"Opening comments","seconds":120,"section":"Welcome"},
+    {"id":"song1","title":"Opening song","seconds":0,"section":"Welcome"},
+    {"id":"talk","title":"Short talk","seconds":600,"section":"Study"},
+    {"id":"discussion","title":"Audience discussion","seconds":600,"section":"Study"},
+    {"id":"reading","title":"Bible reading","seconds":240,"section":"Study"},
+    {"id":"demo1","title":"First demonstration","seconds":180,"section":"Teaching"},
+    {"id":"demo2","title":"Follow-up visit","seconds":240,"section":"Teaching"},
+    {"id":"demo3","title":"Practice talk","seconds":300,"section":"Teaching"},
+    {"id":"song2","title":"Intermission song","seconds":0,"section":"Music"},
+    {"id":"video","title":"Video and discussion","seconds":480,"section":"Congregation"},
+    {"id":"needs","title":"Local needs","seconds":420,"section":"Congregation"},
+    {"id":"study","title":"Group study","seconds":1800,"section":"Congregation"},
+    {"id":"review","title":"Closing comments","seconds":180,"section":"Conclusion"},
+    {"id":"song3","title":"Closing song","seconds":0,"section":"Conclusion"}
+  ]
+}

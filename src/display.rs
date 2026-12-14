@@ -201,3 +201,58 @@ pub fn invalidate(window: &Window) {
         view.setNeedsDisplay(true);
     }
 }
+
+/// Change only the operator's stacking level, without activating or moving it.
+pub fn pin(window: &Window, enabled: bool) -> Option<()> {
+    use raw_window_handle::{HasWindowHandle, RawWindowHandle};
+    let handle = HasWindowHandle::window_handle(window).ok()?;
+    #[cfg(target_os = "macos")]
+    if let RawWindowHandle::AppKit(mac) = handle.as_raw() {
+        use objc2_app_kit::{NSFloatingWindowLevel, NSNormalWindowLevel, NSView};
+        // SAFETY: GPUI lends us a live NSView on the main thread for this call.
+        let view = unsafe { mac.ns_view.cast::<NSView>().as_ref() };
+        view.window()?.setLevel(if enabled {
+            NSFloatingWindowLevel
+        } else {
+            NSNormalWindowLevel
+        });
+        return Some(());
+    }
+    #[cfg(windows)]
+    if let RawWindowHandle::Win32(win) = handle.as_raw() {
+        #[link(name = "user32")]
+        unsafe extern "system" {
+            fn SetWindowPos(
+                hwnd: isize,
+                after: isize,
+                x: i32,
+                y: i32,
+                width: i32,
+                height: i32,
+                flags: u32,
+            ) -> i32;
+        }
+        const HWND_TOPMOST: isize = -1;
+        const HWND_NOTOPMOST: isize = -2;
+        const SWP_NOSIZE_NOMOVE_NOACTIVATE: u32 = 0x0001 | 0x0002 | 0x0010;
+        let after = if enabled {
+            HWND_TOPMOST
+        } else {
+            HWND_NOTOPMOST
+        };
+        // SAFETY: the borrowed operator HWND is valid for this synchronous call.
+        let ok = unsafe {
+            SetWindowPos(
+                win.hwnd.get(),
+                after,
+                0,
+                0,
+                0,
+                0,
+                SWP_NOSIZE_NOMOVE_NOACTIVATE,
+            )
+        };
+        return (ok != 0).then_some(());
+    }
+    None
+}

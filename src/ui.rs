@@ -1,6 +1,6 @@
 use super::*;
 use gpui_component::{
-    Disableable, Icon,
+    Disableable, Icon, Selectable,
     button::{Button, ButtonVariants},
     input::Input,
 };
@@ -81,8 +81,28 @@ fn tool(
         }))
 }
 
-fn mini(size: Size<Pixels>) -> bool {
-    size.width < px(820.) || size.height < px(580.)
+#[derive(Debug, PartialEq, Eq, Clone, Copy)]
+enum Layout {
+    Mini,
+    Compact,
+    Split,
+    Full,
+}
+impl Layout {
+    fn for_size(size: Size<Pixels>) -> Self {
+        if size.width >= px(900.) && size.height >= px(580.) {
+            Self::Full
+        } else if size.width >= px(650.) && size.height >= px(540.) {
+            Self::Split
+        } else if size.height >= px(256.) {
+            Self::Compact
+        } else {
+            Self::Mini
+        }
+    }
+    fn toolbar(self) -> bool {
+        matches!(self, Self::Full | Self::Split)
+    }
 }
 
 fn btn(
@@ -163,6 +183,57 @@ impl Operator {
         self.save();
         self.route(cx)
     }
+    fn speaker_button(&self, cx: &Context<Self>, icon_only: bool) -> Button {
+        let (label, icon) = if self.config.visible {
+            ("Hide speaker", symbol!("eye-off"))
+        } else {
+            ("Show speaker", symbol!("eye"))
+        };
+        if icon_only {
+            tool(cx, label, icon, |s, _, cx| s.toggle_output(cx))
+        } else {
+            btn(cx, label, |s, _, cx| s.toggle_output(cx)).icon(icon)
+        }
+    }
+    fn pin_button(&self, cx: &Context<Self>) -> Button {
+        tool(
+            cx,
+            if self.pinned {
+                "Unpin window"
+            } else {
+                "Keep on top"
+            },
+            symbol!("pin"),
+            |s, w, _| {
+                if display::pin(w, !s.pinned).is_some() {
+                    s.pinned = !s.pinned;
+                } else {
+                    s.message = "Could not change the window level.".into();
+                }
+            },
+        )
+        .selected(self.pinned)
+        .toggled(self.pinned)
+    }
+    fn schedule_button(&self, cx: &Context<Self>) -> Button {
+        tool(
+            cx,
+            if self.collapsed {
+                "Show schedule"
+            } else {
+                "Hide schedule"
+            },
+            symbol!("sidebar"),
+            |s, _, _| {
+                s.collapsed = !s.collapsed;
+                if !s.collapsed {
+                    s.scroll.scroll_to_item(s.index)
+                }
+            },
+        )
+        .selected(!self.collapsed)
+        .aria_expanded(!self.collapsed)
+    }
     fn home(&self, w: &Window, cx: &Context<Self>) -> Div {
         let [rail, _, line, ink, muted, selected] = self.palette();
         let (phase, left) = self.timer.read(Instant::now());
@@ -183,22 +254,29 @@ impl Operator {
         #[cfg(feature = "smoke")]
         eprintln!("operator {label}");
         let viewport = w.viewport_size();
-        let small = mini(viewport);
-        let stacked = small && viewport.width < px(650.);
-        let list_visible = !stacked || viewport.height >= px(480.);
-        let adjustments_visible = viewport.height >= px(256.);
+        let layout = Layout::for_size(viewport);
+        let small = !layout.toolbar();
+        let stacked = viewport.width < px(650.);
+        let can_list = !stacked || viewport.height >= px(480.);
+        let list_visible = can_list && !self.collapsed;
+        let adjustments_visible = layout != Layout::Mini;
         let width = f32::from(viewport.width);
         let height = f32::from(viewport.height);
+        let rail_width = (width * 0.33).clamp(235., 430.);
+        let available = if stacked || !list_visible {
+            width
+        } else {
+            width - rail_width
+        };
         let compact = height < 630.;
         let font = if small {
-            let available = if stacked { width } else { width * 0.61 };
             let controls = if adjustments_visible { 148. } else { 102. };
             ((available - 24.) / (label.len().max(5) as f32 * 0.61))
                 .min((height - controls) / 1.13)
                 .clamp(24., 124.)
         } else {
-            ((width * 0.55 - 52.) / (label.len().max(5) as f32 * 0.64))
-                .clamp(48., if compact { 124. } else { 166. })
+            ((available - 56.) / (label.len().max(5) as f32 * 0.62))
+                .clamp(48., if compact { 116. } else { 166. })
         };
         let status = if !timed {
             "Untimed".into()
@@ -270,6 +348,7 @@ impl Operator {
         let timer = if small {
             let header = row()
                 .w_full()
+                .gap_1()
                 .child(
                     div()
                         .text_sm()
@@ -285,20 +364,9 @@ impl Operator {
                         .font_weight(FontWeight::MEDIUM)
                         .child(self.part().title.clone()),
                 )
-                .child(tool(
-                    cx,
-                    if self.config.visible {
-                        "Hide speaker"
-                    } else {
-                        "Show speaker"
-                    },
-                    if self.config.visible {
-                        symbol!("eye-off")
-                    } else {
-                        symbol!("eye")
-                    },
-                    |s, _, cx| s.toggle_output(cx),
-                ));
+                .when(can_list, |d| d.child(self.schedule_button(cx)))
+                .child(self.pin_button(cx))
+                .child(self.speaker_button(cx, true));
             let actions = row()
                 .gap_1()
                 .child(
@@ -333,7 +401,13 @@ impl Operator {
                 .when(stacked && list_visible, |d| d.h(px(310.)).flex_shrink_0())
                 .when(!stacked || !list_visible, |d| d.flex_1().min_w_0())
                 .child(header)
-                .child(row().flex_1().justify_center().child(countdown))
+                .child(
+                    row()
+                        .flex_1()
+                        .max_h(px(196.))
+                        .justify_center()
+                        .child(countdown),
+                )
                 .when(adjustments_visible, |d| d.child(adjustments))
                 .child(actions)
         } else {
@@ -393,7 +467,10 @@ impl Operator {
                             .w(px(108.))
                             .disabled(self.index == 0),
                         )
-                        .child(play.w(px(148.)).h(px(48.)))
+                        .child(
+                            play.w(px(if available < 460. { 126. } else { 148. }))
+                                .h(px(48.)),
+                        )
                         .child(
                             btn(cx, "Next", |s, _, cx| s.choose(s.index + 1, cx))
                                 .ghost()
@@ -434,7 +511,8 @@ impl Operator {
                     .role(Role::Button)
                     .aria_label(format!("{} {}", p.title, time(p.seconds)))
                     .rounded_md()
-                    .p_3()
+                    .when(layout == Layout::Full, |d| d.p_3())
+                    .when(layout != Layout::Full, |d| d.p_2().text_sm().gap_1())
                     .flex_shrink_0()
                     .cursor_pointer()
                     .when(!current, |d| d.hover(|d| d.bg(rgb(line))))
@@ -468,7 +546,7 @@ impl Operator {
                                     })
                                     .child(p.title.clone()),
                             )
-                            .when(!small && !p.section.is_empty(), |d| {
+                            .when(layout == Layout::Full && !p.section.is_empty(), |d| {
                                 d.child(
                                     div()
                                         .text_sm()
@@ -490,8 +568,10 @@ impl Operator {
             .gap_2()
             .border_color(rgb(line))
             .when(stacked, |d| d.border_t_1().flex_1().min_h_0())
-            .when(!stacked, |d| d.border_l_1().w(relative(0.39)))
-            .p(px(if small { 8. } else { 20. }));
+            .when(!stacked, |d| {
+                d.border_l_1().w(px(rail_width)).flex_shrink_0()
+            })
+            .p(px(if layout == Layout::Full { 16. } else { 8. }));
         let schedule = if small {
             schedule.child(list)
         } else {
@@ -499,7 +579,9 @@ impl Operator {
                 .child(
                     row()
                         .justify_between()
-                        .child(title("Schedule").text_size(px(18.)))
+                        .child(
+                            title(format!("{:?} meeting", self.schedule.kind)).text_size(px(16.)),
+                        )
                         .child(
                             btn(cx, "Edit", |s, w, cx| {
                                 s.draft = Some(s.schedule.clone());
@@ -593,7 +675,8 @@ impl Render for Operator {
             .text_size(px(15.))
             .gap_0();
         let home = self.page == Page::Timer;
-        if self.page == Page::Duration && mini(w.viewport_size()) {
+        let layout = Layout::for_size(w.viewport_size());
+        if self.page == Page::Duration && !layout.toolbar() {
             return root.child(
                 div()
                     .id("mini-duration")
@@ -609,7 +692,7 @@ impl Render for Operator {
                     ),
             );
         }
-        if home && mini(w.viewport_size()) {
+        if home && !layout.toolbar() {
             let timer = self.home(w, cx);
             if self.message.is_empty() {
                 return root.child(timer);
@@ -625,7 +708,7 @@ impl Render for Operator {
         }
         let mut header = row()
             .bg(rgb(surface))
-            .h(px(68.))
+            .h(px(if layout == Layout::Split { 56. } else { 68. }))
             .flex_shrink_0()
             .px_5()
             .border_b_1()
@@ -648,35 +731,35 @@ impl Render for Operator {
                     .icon(symbol!("calendar")),
                 )
                 .child(div().flex_1())
-                .child(
-                    btn(cx, "Display", |s, w, cx| s.go(Page::Display, w, cx))
-                        .ghost()
-                        .icon(symbol!("monitor")),
-                )
-                .child(
-                    btn(cx, "Settings", |s, w, cx| s.go(Page::Settings, w, cx))
-                        .ghost()
-                        .icon(symbol!("settings")),
-                )
+                .child(self.schedule_button(cx))
+                .child(self.pin_button(cx))
+                .when(layout == Layout::Split, |d| {
+                    d.child(tool(cx, "Display", symbol!("monitor"), |s, w, cx| {
+                        s.go(Page::Display, w, cx)
+                    }))
+                    .child(tool(
+                        cx,
+                        "Settings",
+                        symbol!("settings"),
+                        |s, w, cx| s.go(Page::Settings, w, cx),
+                    ))
+                })
+                .when(layout == Layout::Full, |d| {
+                    d.child(
+                        btn(cx, "Display", |s, w, cx| s.go(Page::Display, w, cx))
+                            .ghost()
+                            .icon(symbol!("monitor")),
+                    )
+                    .child(
+                        btn(cx, "Settings", |s, w, cx| s.go(Page::Settings, w, cx))
+                            .ghost()
+                            .icon(symbol!("settings")),
+                    )
+                })
         } else {
             header = header.child(div().flex_1());
         }
-        header = header.child(
-            btn(
-                cx,
-                if self.config.visible {
-                    "Hide speaker"
-                } else {
-                    "Show speaker"
-                },
-                |s, _, cx| s.toggle_output(cx),
-            )
-            .icon(if self.config.visible {
-                symbol!("eye-off")
-            } else {
-                symbol!("eye")
-            }),
-        );
+        header = header.child(self.speaker_button(cx, home && layout == Layout::Split));
         root = root.child(header);
         if !self.message.is_empty() {
             root = root.child(
@@ -699,11 +782,41 @@ impl Render for Operator {
         };
         root.bg(rgb(bg)).child(
             self.panel()
-                .m_5()
+                .when(layout == Layout::Split, |d| d.m_2().p_3())
+                .when(layout != Layout::Split, |d| d.m_5())
                 .id(("content", self.fields.len()))
                 .flex_1()
                 .overflow_scroll()
-                .child(content.min_w(px(700.)).flex_shrink_0()),
+                .child(content.min_w(px(600.)).flex_shrink_0()),
         )
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{Layout, Schedule, px, size};
+    #[test]
+    fn operator_breakpoints() {
+        use Layout::*;
+        for (width, height, expected) in [
+            (260., 200., Mini),
+            (260., 256., Compact),
+            (400., 850., Compact),
+            (650., 540., Split),
+            (756., 852., Split),
+            (900., 580., Full),
+            (1050., 240., Mini),
+        ] {
+            assert_eq!(Layout::for_size(size(px(width), px(height))), expected);
+        }
+    }
+    #[test]
+    fn practice_has_timed_and_untimed_items() {
+        let schedule: Schedule =
+            serde_json::from_str(include_str!("../docs/practice.json")).unwrap();
+        schedule.validate().unwrap();
+        assert_eq!(schedule.parts.len(), 14);
+        assert!(schedule.parts.iter().any(|p| p.seconds == 0));
+        assert!(schedule.parts.iter().any(|p| p.seconds > 0));
     }
 }

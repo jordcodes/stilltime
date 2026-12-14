@@ -1,6 +1,6 @@
-use chrono::{NaiveDate, NaiveDateTime};
+use jiff::civil::{Date, DateTime};
 use stilltime::{provider::*, schedule::*, store::*};
-fn date() -> NaiveDate {
+fn date() -> Date {
     "2026-12-16".parse().unwrap()
 }
 fn starter() -> Schedule {
@@ -15,10 +15,7 @@ fn local_calendar() {
         ("2026-12-20T16:30:00", Kind::Midweek, "2026-12-23"),
     ] {
         assert_eq!(
-            select(
-                now.parse::<NaiveDateTime>().unwrap(),
-                &Config::default().slots
-            ),
+            select(now.parse::<DateTime>().unwrap(), &Config::default().slots),
             (kind, day.parse().unwrap())
         )
     }
@@ -137,6 +134,15 @@ fn validation_caps_and_log_sanitization() {
     let log = std::fs::read_to_string(dir.path().join("diagnostics.log")).unwrap();
     assert_eq!(log.lines().count(), 1);
     assert!(!log.contains('\x1b'));
+}
+#[test]
+fn config_date_and_time_json_format_preserved() {
+    let raw = r#"{"version":1,"slots":[{"day":3,"time":"19:00:00"},{"day":7,"time":"10:00:00"}]}"#;
+    let config: Config = serde_json::from_str(raw).unwrap();
+    assert!(config.valid());
+    let serialized = serde_json::to_string(&config).unwrap();
+    assert!(serialized.contains(r#""time":"19:00:00""#));
+    assert!(serialized.contains(r#""time":"10:00:00""#));
 }
 #[test]
 fn one_bell_even_after_extension() {

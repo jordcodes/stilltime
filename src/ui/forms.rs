@@ -1,6 +1,6 @@
 use super::*;
 use crate::{Clock, Part, id, select};
-use chrono::{Local, NaiveTime};
+use jiff::{Zoned, civil::Time};
 use stilltime::schedule::MAX_PARTS;
 
 #[derive(Clone, Copy)]
@@ -11,7 +11,7 @@ enum SaveScope {
     Template,
 }
 
-fn parse_slot(input: &str) -> Result<(u32, NaiveTime), &'static str> {
+fn parse_slot(input: &str) -> Result<(u32, Time), &'static str> {
     let err = "Use weekday 1–7 and 24-hour time, e.g. 3 19:00.";
     let mut parts = input.split_whitespace();
     let day = parts.next().ok_or(err)?.parse::<u32>().map_err(|_| err)?;
@@ -19,7 +19,7 @@ fn parse_slot(input: &str) -> Result<(u32, NaiveTime), &'static str> {
     if parts.next().is_some() {
         return Err(err);
     }
-    let time = NaiveTime::parse_from_str(time_str, "%H:%M").map_err(|_| err)?;
+    let time = Time::strptime("%H:%M", time_str).map_err(|_| err)?;
     Ok((day, time))
 }
 
@@ -66,7 +66,7 @@ impl Operator {
                 let c = &self.config;
                 let mut v = vec![c.language.clone()];
                 for slot in &c.slots {
-                    v.push(format!("{} {}", slot.day, slot.time.format("%H:%M")))
+                    v.push(format!("{} {}", slot.day, slot.time.strftime("%H:%M")))
                 }
                 v.push(c.warning.to_string());
                 v.extend(c.colors.map(|c| format!("#{c:06X}")));
@@ -121,7 +121,7 @@ impl Operator {
                     }))
                     .child(self.btn(cx, "Automatic", |s, _, cx| {
                         s.message.clear();
-                        let (k, date) = select(Local::now().naive_local(), &s.config.slots);
+                        let (k, date) = select(Zoned::now().datetime(), &s.config.slots);
                         s.load(s.config.library.resolve(k, date, &s.config.language), cx)
                     })),
             )

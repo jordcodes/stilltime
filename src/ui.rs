@@ -744,7 +744,7 @@ impl Render for Operator {
                         format!(
                             "{}  ·  {}",
                             self.schedule.kind.label(),
-                            self.date().format("%a %d %b")
+                            self.date().strftime("%a %d %b")
                         ),
                         |s, w, cx| s.go(Page::Meetings, w, cx),
                     )

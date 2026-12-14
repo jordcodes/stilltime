@@ -5,8 +5,8 @@ gpui::actions!(stilltime, [Quit]);
 #[cfg(feature = "smoke")]
 mod smoke;
 mod ui;
-use chrono::{Local, NaiveDate};
 use gpui::{prelude::*, *};
+use jiff::{Zoned, civil::Date};
 use std::{
     collections::HashSet,
     rc::Rc,
@@ -68,10 +68,8 @@ struct Operator {
     draft: Option<Schedule>,
 }
 impl Operator {
-    fn date(&self) -> NaiveDate {
-        self.schedule
-            .date
-            .unwrap_or_else(|| Local::now().date_naive())
+    fn date(&self) -> Date {
+        self.schedule.date.unwrap_or_else(|| Zoned::now().date())
     }
     fn part(&self) -> &Part {
         &self.schedule.parts[self.index]
@@ -142,7 +140,7 @@ impl Operator {
         w: &mut Window,
         cx: &mut Context<Self>,
     ) -> Self {
-        let (kind, date) = select(Local::now().naive_local(), &config.slots);
+        let (kind, date) = select(Zoned::now().datetime(), &config.slots);
         let schedule = config.library.resolve(kind, date, &config.language);
         let timer = Clock::new(schedule.parts[0].seconds);
         let weak = cx.weak_entity();
@@ -292,7 +290,7 @@ fn main() -> std::io::Result<()> {
     let (mut config, message) = store.load()?;
     if practice {
         let mut sample: Schedule = serde_json::from_str(include_str!("../docs/practice.json"))?;
-        sample.kind = select(Local::now().naive_local(), &config.slots).0;
+        sample.kind = select(Zoned::now().datetime(), &config.slots).0;
         config.library.import(sample);
     }
     let platform = gpui_platform::current_platform(false);

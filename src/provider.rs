@@ -1,5 +1,5 @@
 use crate::{schedule::*, timer::MAX_SECONDS};
-use chrono::NaiveDate;
+use jiff::civil::Date;
 use serde::Deserialize;
 use std::{io::Read, path::Path};
 
@@ -11,7 +11,7 @@ pub trait ScheduleProvider {
 pub struct LocalFile<'a> {
     pub path: &'a Path,
     pub kind: Kind,
-    pub date: NaiveDate,
+    pub date: Date,
     pub language: &'a str,
 }
 #[derive(Deserialize)]

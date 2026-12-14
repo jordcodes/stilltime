@@ -1,5 +1,8 @@
 use crate::timer::MAX_SECONDS;
-use chrono::{Datelike, Days, NaiveDate, NaiveDateTime, NaiveTime};
+use jiff::{
+    ToSpan,
+    civil::{Date, DateTime, Time},
+};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, HashSet};
 
@@ -54,7 +57,7 @@ impl Part {
 pub struct Schedule {
     pub id: String,
     pub kind: Kind,
-    pub date: Option<NaiveDate>,
+    pub date: Option<Date>,
     pub language: String,
     pub source: String,
     pub parts: Vec<Part>,
@@ -115,7 +118,7 @@ impl Schedule {
         key(self.kind, self.date)
     }
 }
-fn key(kind: Kind, date: Option<NaiveDate>) -> String {
+fn key(kind: Kind, date: Option<Date>) -> String {
     format!(
         "{kind:?}/{}",
         date.map(|d| d.to_string()).unwrap_or_default()
@@ -124,16 +127,17 @@ fn key(kind: Kind, date: Option<NaiveDate>) -> String {
 #[derive(Clone, Serialize, Deserialize)]
 pub struct Slot {
     pub day: u32,
-    pub time: NaiveTime,
+    pub time: Time,
 }
-pub fn select(now: NaiveDateTime, slots: &[Slot; 2]) -> (Kind, NaiveDate) {
+pub fn select(now: DateTime, slots: &[Slot; 2]) -> (Kind, Date) {
     let candidate = |slot: &Slot| {
-        let day = slot.day.clamp(1, 7);
-        let days = (7 + day - now.weekday().number_from_monday()) % 7;
-        let date = now.date() + Days::new(days as u64);
-        let start = date.and_time(slot.time);
-        if start + chrono::Duration::hours(3) < now {
-            start + Days::new(7)
+        let day = slot.day.clamp(1, 7) as i32;
+        let today = i32::from(now.weekday().to_monday_one_offset());
+        let days = (7 + day - today) % 7;
+        let date = now.date().checked_add(days.days()).unwrap_or(now.date());
+        let start = date.to_datetime(slot.time);
+        if start.checked_add(3.hours()).is_ok_and(|end| end < now) {
+            start.checked_add(7.days()).unwrap_or(start)
         } else {
             start
         }
@@ -153,7 +157,7 @@ pub struct Library {
     pub templates: Vec<Schedule>,
 }
 impl Library {
-    pub fn resolve(&self, kind: Kind, date: NaiveDate, lang: &str) -> Schedule {
+    pub fn resolve(&self, kind: Kind, date: Date, lang: &str) -> Schedule {
         for k in [key(kind, Some(date)), key(kind, None)] {
             if let Some(s) = self.overrides.get(&k).or_else(|| self.originals.get(&k)) {
                 return Schedule {
@@ -183,7 +187,7 @@ impl Library {
         }
         self.overrides.insert(s.key(), s);
     }
-    pub fn restore(&mut self, kind: Kind, date: Option<NaiveDate>) {
+    pub fn restore(&mut self, kind: Kind, date: Option<Date>) {
         self.overrides.remove(&key(kind, date));
     }
 }

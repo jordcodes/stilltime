@@ -40,11 +40,11 @@ impl Default for Config {
             slots: [
                 Slot {
                     day: 3,
-                    time: chrono::NaiveTime::from_hms_opt(19, 0, 0).unwrap(),
+                    time: jiff::civil::Time::constant(19, 0, 0, 0),
                 },
                 Slot {
                     day: 7,
-                    time: chrono::NaiveTime::from_hms_opt(10, 0, 0).unwrap(),
+                    time: jiff::civil::Time::constant(10, 0, 0, 0),
                 },
             ],
             operator_monitor: None,
@@ -109,7 +109,7 @@ impl Store {
             }
         }
         if let Ok(mut f) = File::options().create(true).append(true).open(path) {
-            let _ = writeln!(f, "{} {}", chrono::Local::now(), sanitize_log(line));
+            let _ = writeln!(f, "{} {}", jiff::Zoned::now(), sanitize_log(line));
         }
     }
     pub fn load(&self) -> std::io::Result<(Config, String)> {

@@ -8,14 +8,14 @@ Apple M4 Max, macOS 26.6.2, built-in Retina panel, 1512 × 982 logical pixels. R
 
 | Observation | Result |
 | --- | --- |
-| Idle, seconds 2–11 | 0.00 s CPU delta at 0.01 s resolution, 98.2–98.3 MiB RSS |
-| Countdown and overtime, seconds 14–31 | 0.10 s CPU in 17 s, about 0.59% of one core, 98.4–101.7 MiB RSS |
-| Packaged arm64 executable | 21,477,872 bytes |
-| Packaged x64 executable | 22,297,280 bytes |
-| App process to first visible window, arm64 | 307, 154, 151, 155, 150 ms, median 154 ms |
-| First observed x64 launch under Rosetta | 4.16 s, translation overhead possible |
+| Idle, seconds 4–14 | 0.01 s CPU delta (0.00 s across seconds 9–14), 73.4–77.6 MiB RSS |
+| Countdown and overtime, seconds 15–32 | 0.07 s CPU in 18 s, about 0.39% of one core, 83.1–87.3 MiB RSS |
+| arm64 release executable (`opt-level = "s"`, thin LTO, abort) | 7,495,216 bytes (down from 21,477,872 bytes) |
+| App process to first visible window, arm64 | 743, 317, 250, 229, 229 ms, median 250 ms |
+| Earlier packaged x64 executable (pre-cleanup) | 22,297,280 bytes (rebuild pending) |
+| First observed x64 launch under Rosetta (pre-cleanup) | 4.16 s, translation overhead possible |
 
-Memory exceeded both targets. An earlier build sampled around 74–78 MiB. Profile native graphics allocations, fonts, accessibility and the component library before considering a different renderer. The idle CPU result is below sample precision. These are short development observations. The launch probe measures WindowServer visibility, not first usable input or a cold boot. GPU, idle network tracing, cold startup, Intel hardware, Windows and physical external reliability are unmeasured. No OnlyT result is implied.
+Removing `gpui-component` (128 transitive crates), adding static SVG `AssetSource`, deduplicating redraws and enabling thin LTO with size optimisation cut the arm64 binary by 65%, reduced idle RSS by ~21 MiB (from 98.3 MiB) and lowered active RSS by ~14 MiB (from 98.4–101.7 MiB). Memory still exceeds the 30/50 MiB aspirational targets under GPUI's native Metal + font + accessibility stack; remaining RSS is dominated by GPUI/AppKit/Metal allocations. The launch probe measures WindowServer visibility, not first usable input or a cold boot. GPU, idle network tracing, cold startup, Intel hardware, updated Windows builds and physical external reliability are unmeasured. No OnlyT result is implied.
 
 ## Reproduce
 

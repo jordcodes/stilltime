@@ -17,3 +17,5 @@
 - [ ] Profile memory and GPU usage on target hardware
 - [ ] Obtain explicit source permissions before considering online import
 - [x] Check snapped Windows split view with 14 sample items, schedule toggle and operator pin in VMPal
+- [x] Codebase performance, security and cleanup audit: remove `gpui-component`, optimize redraws/release profile, harden validation and re-verify macOS rehearsal + Windows target type check
+- [ ] Re-verify updated native Windows x64 build in VMPal / physical Windows after removing `gpui-component`

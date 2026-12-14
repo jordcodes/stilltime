@@ -25,7 +25,11 @@ Verify the ZIP against the accompanying SHA-256 checksum from a trusted source. 
 
 Drag a corner of the operator window down to 260 × 200 logical pixels, plus the system frame. The compact view keeps the assignment, speaker visibility, countdown, previous, start/pause, reset and next controls. Hover over an icon for its name. Resizing leaves the running timer and speaker output alone.
 
-Make the window taller to reveal time adjustments and then a scrollable schedule. Widen it to put the schedule alongside the timer. Enlarge to 820 × 580 or maximise to access the full toolbar and editor. StillTime remembers the window size and position when the same monitor is available.
+Make the window taller to reveal time adjustments and then a scrollable schedule. Widen it to put the schedule alongside the timer. At 650 × 540 the split layout groups controls around the timer and shows a compact toolbar with settings, display and meeting controls. At 900 × 580 the full layout adds toolbar labels and meeting sections. StillTime remembers the window size and position when the same monitor is available.
+
+Use the sidebar icon to hide or restore the schedule. Use the pin to keep the operator above ordinary windows while you work in another app. Both choices reset at launch. Pinning leaves the speaker window alone.
+
+To try a 14-item sample without touching your settings, launch `StillTime.exe --practice` on Windows or `open -n -a StillTime --args --practice` on macOS. Practice uses a temporary folder. Closing it discards changes. The example is for rehearsal only.
 
 ## Bring your own schedule
 

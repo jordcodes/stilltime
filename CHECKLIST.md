@@ -16,3 +16,4 @@
 - [ ] Review supplemental licence coverage and sign platform builds before public distribution
 - [ ] Profile memory and GPU usage on target hardware
 - [ ] Obtain explicit source permissions before considering online import
+- [x] Check snapped Windows split view with 14 sample items, schedule toggle and operator pin in VMPal

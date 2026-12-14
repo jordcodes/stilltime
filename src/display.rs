@@ -52,6 +52,8 @@ impl Render for Speaker {
             digits(left)
         };
         let viewport = w.viewport_size();
+        #[cfg(feature = "smoke")]
+        eprintln!("speaker {label}");
         let font = (f32::from(viewport.width) / (label.len().max(5) as f32 * 0.65))
             .min(f32::from(viewport.height) * 0.73);
         div()
@@ -169,5 +171,18 @@ impl Operator {
             });
         })
         .detach()
+    }
+}
+
+#[cfg(target_os = "macos")]
+pub fn invalidate(window: &Window) {
+    use raw_window_handle::{HasWindowHandle, RawWindowHandle};
+    if let Ok(handle) = HasWindowHandle::window_handle(window)
+        && let RawWindowHandle::AppKit(mac) = handle.as_raw()
+    {
+        // SAFETY: The borrowed GPUI window holds its NSView alive for this
+        // synchronous call on the AppKit main thread. No pointer escapes.
+        let view = unsafe { mac.ns_view.cast::<objc2_app_kit::NSView>().as_ref() };
+        view.setNeedsDisplay(true);
     }
 }

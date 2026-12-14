@@ -80,6 +80,8 @@ impl Operator {
         } else {
             "—".to_owned()
         };
+        #[cfg(feature = "smoke")]
+        eprintln!("operator {label}");
         let font = ((f32::from(w.viewport_size().width) * 0.53 - 64.)
             / (label.len().max(5) as f32 * 0.64))
             .clamp(48., 154.);

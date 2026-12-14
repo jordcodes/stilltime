@@ -1,5 +1,7 @@
 #![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
 mod display;
+#[cfg(feature = "smoke")]
+mod smoke;
 mod ui;
 use chrono::{Local, NaiveDate};
 use gpui::{prelude::*, *};
@@ -124,6 +126,20 @@ impl Operator {
             });
         })
         .detach();
+        // A macOS display link can stop delivering frames even while the timer
+        // advances. Present on state changes only, after GPUI releases the model.
+        #[cfg(target_os = "macos")]
+        cx.observe_self(|_, cx| {
+            cx.defer(|cx| {
+                for handle in cx.windows() {
+                    let _ = handle.update(cx, |_, window, _| {
+                        window.refresh();
+                        display::invalidate(window);
+                    });
+                }
+            });
+        })
+        .detach();
         let main = w.window_handle().window_id();
         let weak = cx.weak_entity();
         cx.on_window_closed(move |cx, id| {
@@ -217,8 +233,14 @@ fn bell() {
     }
 }
 fn main() -> std::io::Result<()> {
+    #[cfg(feature = "smoke")]
+    let isolated = tempfile::tempdir()?;
+    #[cfg(feature = "smoke")]
+    let store = Store::open(isolated.path().to_owned())?;
+    #[cfg(not(feature = "smoke"))]
     let dirs = directories::ProjectDirs::from("org", "StillTime", "StillTime")
         .ok_or_else(|| std::io::Error::other("No application data directory"))?;
+    #[cfg(not(feature = "smoke"))]
     let store = Store::open(dirs.data_local_dir().into())?;
     let (config, message) = store.load()?;
     let platform = gpui_platform::current_platform(false);
@@ -236,6 +258,8 @@ fn main() -> std::io::Result<()> {
                 w.set_window_title("StillTime");
                 let view = cx.new(|cx| Operator::new(store, config, message, platform, w, cx));
                 view.update(cx, |s, cx| s.theme(cx));
+                #[cfg(feature = "smoke")]
+                smoke::start(&view, cx);
                 cx.new(|cx| Root::new(view, w, cx))
             },
         )

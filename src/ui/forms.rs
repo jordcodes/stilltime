@@ -350,7 +350,7 @@ impl Operator {
         self.page = Page::Timer;
         Ok(())
     }
-    pub(super) fn form(&self, cx: &Context<Self>) -> Div {
+    pub(super) fn form_actions(&self, cx: &Context<Self>) -> Div {
         let cancel = btn(cx, "Cancel", |s, w, cx| {
             if matches!(s.page, Page::Part(_) | Page::Restore) {
                 s.go(Page::Editor, w, cx)
@@ -364,6 +364,9 @@ impl Operator {
             }
         })
         .primary();
+        row().child(save).child(cancel)
+    }
+    pub(super) fn form(&self, cx: &Context<Self>) -> Div {
         let mut d = col();
         let labels: &[_] = match self.page {
             Page::Settings => {
@@ -441,7 +444,7 @@ impl Operator {
                                 s.restore(false, cx)
                             }))
                             .child(btn(cx, "Restore default", |s, _, cx| s.restore(true, cx)))
-                            .child(cancel),
+                            .child(btn(cx, "Cancel", |s, w, cx| s.go(Page::Editor, w, cx))),
                     );
             }
             _ => return d,
@@ -449,7 +452,7 @@ impl Operator {
         for (i, label) in labels.iter().enumerate() {
             d = d.child(self.field(i, label))
         }
-        d.child(row().child(save).child(cancel))
+        d.child(self.form_actions(cx))
     }
     fn restore(&mut self, default: bool, cx: &mut Context<Self>) {
         let k = self.schedule.kind;

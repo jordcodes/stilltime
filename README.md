@@ -21,6 +21,12 @@ Verify the ZIP against the accompanying SHA-256 checksum from a trusted source. 
 4. In system display settings choose **Extend**, with mirroring off. Keep StillTime on the operator monitor. Choose **Display** and select the speaker screen. Match its dimensions and verify the physical output. Screen numbers may differ from OS labels. **Windowed preview** works with one screen. Hide the speaker before changing cables. Visibility and the selected monitor are remembered. If a display goes missing, reconnect or reselect it. Move the operator before targeting its screen.
 5. Select an assignment and press **Start**. Use **Pause**, **Resume**, **± 1 min** or **Set time** as needed. **Reset** returns to the scheduled duration. The final minute is amber by default. At zero the display turns red and counts up with a plus sign. The bell is off by default. **Next** loads the next item without starting it. Leaving a started or untimed item marks it with a tick. Untimed items blank the speaker digits.
 
+## Make room for Zoom and JW Library
+
+Drag a corner of the operator window down to 260 × 200 logical pixels, plus the system frame. The compact view keeps the assignment, speaker visibility, countdown, previous, start/pause, reset and next controls. Hover over an icon for its name. Resizing leaves the running timer and speaker output alone.
+
+Make the window taller to reveal time adjustments and then a scrollable schedule. Widen it to put the schedule alongside the timer. Enlarge to 820 × 580 or maximise to access the full toolbar and editor. StillTime remembers the window size and position when the same monitor is available.
+
 ## Bring your own schedule
 
 Choose the meeting and **Import JSON or XML**. See [practice JSON](docs/example.json). JSON uses its own kind, language, source and ISO date. A null date denotes a default. Use distinct nonempty IDs, 1–200 items, seconds from 0 to 86400, and optional section, notes, warning seconds and bell boolean. Files are limited to 1 MiB. OnlyT meeting XML reads item name, duration, section, closing and bell into the open meeting date. Count-up, editable and persist flags are ignored. Only import material you have permission to use.

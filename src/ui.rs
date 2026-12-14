@@ -63,6 +63,28 @@ fn title(text: impl Into<SharedString>) -> Div {
         .text_size(px(20.))
         .child(text.into())
 }
+fn tool(
+    cx: &Context<Operator>,
+    name: &'static str,
+    icon: Icon,
+    action: impl Fn(&mut Operator, &mut Window, &mut Context<Operator>) + 'static,
+) -> Button {
+    Button::new(name)
+        .icon(icon)
+        .tooltip(name)
+        .ghost()
+        .size(px(34.))
+        .on_click(cx.listener(move |s, _, w, cx| {
+            s.message.clear();
+            action(s, w, cx);
+            cx.notify()
+        }))
+}
+
+fn mini(size: Size<Pixels>) -> bool {
+    size.width < px(820.) || size.height < px(580.)
+}
+
 fn btn(
     cx: &Context<Operator>,
     label: impl Into<SharedString>,
@@ -160,10 +182,24 @@ impl Operator {
         };
         #[cfg(feature = "smoke")]
         eprintln!("operator {label}");
-        let compact = w.viewport_size().height < px(630.);
-        let font = ((f32::from(w.viewport_size().width) * 0.55 - 52.)
-            / (label.len().max(5) as f32 * 0.64))
-            .clamp(48., if compact { 124. } else { 166. });
+        let viewport = w.viewport_size();
+        let small = mini(viewport);
+        let stacked = small && viewport.width < px(650.);
+        let list_visible = !stacked || viewport.height >= px(480.);
+        let adjustments_visible = viewport.height >= px(256.);
+        let width = f32::from(viewport.width);
+        let height = f32::from(viewport.height);
+        let compact = height < 630.;
+        let font = if small {
+            let available = if stacked { width } else { width * 0.61 };
+            let controls = if adjustments_visible { 148. } else { 102. };
+            ((available - 24.) / (label.len().max(5) as f32 * 0.61))
+                .min((height - controls) / 1.13)
+                .clamp(24., 124.)
+        } else {
+            ((width * 0.55 - 52.) / (label.len().max(5) as f32 * 0.64))
+                .clamp(48., if compact { 124. } else { 166. })
+        };
         let status = if !timed {
             "Untimed".into()
         } else if phase == Phase::Idle {
@@ -171,150 +207,219 @@ impl Operator {
         } else {
             format!("{phase:?}")
         };
-        let timer = col()
-            .flex_1()
-            .min_w_0()
-            .px_5()
-            .items_center()
-            .justify_center()
-            .gap(px(if compact { 10. } else { 16. }))
+        let countdown = div()
+            .font_family(display::digit_face())
+            .font_features(display::tabular())
+            .text_size(px(font))
+            .line_height(px(font * 1.13))
+            .font_weight(FontWeight::SEMIBOLD)
+            .text_color(rgb(color))
+            .id("countdown")
+            .role(Role::Timer)
+            .aria_label(format!("{} {status} {label}", self.part().title))
+            .child(label);
+        let play = btn(
+            cx,
+            if self.timer.active() {
+                "Pause"
+            } else if self.timer.started() {
+                "Resume"
+            } else {
+                "Start"
+            },
+            |s, _, cx| {
+                s.timer.toggle(Instant::now());
+                s.tick(cx)
+            },
+        )
+        .primary()
+        .icon(if self.timer.active() {
+            symbol!("pause")
+        } else {
+            symbol!("play")
+        })
+        .disabled(!timed);
+        let adjustments = row()
+            .gap_0()
+            .rounded_lg()
+            .border_1()
+            .border_color(rgb(line))
             .child(
-                col()
-                    .gap_1()
-                    .items_center()
-                    .max_w_full()
-                    .child(
-                        title(self.part().title.clone())
-                            .text_size(px(23.))
-                            .max_w_full()
-                            .truncate(),
-                    )
-                    .child(
-                        row()
-                            .text_color(rgb(muted))
-                            .text_sm()
-                            .child(div().size(px(8.)).rounded_full().bg(rgb(
-                                if self.timer.active() {
-                                    if left <= warning as i64 {
-                                        color
-                                    } else {
-                                        self.accent()
-                                    }
-                                } else {
-                                    muted
-                                },
-                            )))
-                            .child(status.clone())
-                            .child(div().h(px(14.)).w_px().bg(rgb(line)).mx_1())
-                            .child(format!(
-                                "{} of {}",
-                                self.index + 1,
-                                self.schedule.parts.len()
-                            )),
-                    ),
+                btn(cx, "− 1 min", |s, _, cx| {
+                    s.timer.adjust(-60);
+                    s.tick(cx)
+                })
+                .ghost()
+                .disabled(!timed),
             )
+            .child(div().w_px().h_4().bg(rgb(line)))
             .child(
-                div()
-                    .font_family(display::digit_face())
-                    .font_features(display::tabular())
-                    .text_size(px(font))
-                    .line_height(px(font * 1.13))
-                    .font_weight(FontWeight::SEMIBOLD)
-                    .text_color(rgb(color))
-                    .id("countdown")
-                    .role(Role::Timer)
-                    .aria_label(format!("{} {status} {label}", self.part().title))
-                    .child(label),
-            )
-            .child(
-                row()
-                    .gap_0()
-                    .rounded_lg()
-                    .border_1()
-                    .border_color(rgb(line))
-                    .child(
-                        btn(cx, "− 1 min", |s, _, cx| {
-                            s.timer.adjust(-60);
-                            s.tick(cx)
-                        })
-                        .ghost()
-                        .disabled(!timed),
-                    )
-                    .child(div().w_px().h_4().bg(rgb(line)))
-                    .child(
-                        btn(cx, "Set time", |s, w, cx| s.go(Page::Duration, w, cx))
-                            .ghost()
-                            .disabled(!timed),
-                    )
-                    .child(div().w_px().h_4().bg(rgb(line)))
-                    .child(
-                        btn(cx, "+ 1 min", |s, _, cx| {
-                            s.timer.adjust(60);
-                            s.tick(cx)
-                        })
-                        .ghost()
-                        .disabled(!timed),
-                    ),
-            )
-            .child(
-                row()
-                    .mt_3()
-                    .child(
-                        btn(cx, "Previous", |s, _, cx| {
-                            s.choose(s.index.saturating_sub(1), cx)
-                        })
-                        .ghost()
-                        .icon(symbol!("chevron-left"))
-                        .w(px(108.))
-                        .disabled(self.index == 0),
-                    )
-                    .child(
-                        btn(
-                            cx,
-                            if self.timer.active() {
-                                "Pause"
-                            } else if self.timer.started() {
-                                "Resume"
-                            } else {
-                                "Start"
-                            },
-                            |s, _, cx| {
-                                s.timer.toggle(Instant::now());
-                                s.tick(cx)
-                            },
-                        )
-                        .primary()
-                        .icon(if self.timer.active() {
-                            symbol!("pause")
-                        } else {
-                            symbol!("play")
-                        })
-                        .w(px(148.))
-                        .h(px(48.))
-                        .disabled(!timed),
-                    )
-                    .child(
-                        btn(cx, "Next", |s, _, cx| s.choose(s.index + 1, cx))
-                            .ghost()
-                            .w(px(108.))
-                            .child(symbol!("chevron-right"))
-                            .disabled(self.index + 1 == self.schedule.parts.len()),
-                    ),
-            )
-            .child(
-                btn(cx, "Reset", |s, _, cx| s.reset(cx))
+                btn(cx, "Set time", |s, w, cx| s.go(Page::Duration, w, cx))
                     .ghost()
-                    .icon(symbol!("rotate-ccw")),
+                    .disabled(!timed),
             )
-            .when(!self.part().notes.is_empty(), |d| {
-                d.child(
+            .child(div().w_px().h_4().bg(rgb(line)))
+            .child(
+                btn(cx, "+ 1 min", |s, _, cx| {
+                    s.timer.adjust(60);
+                    s.tick(cx)
+                })
+                .ghost()
+                .disabled(!timed),
+            );
+        let timer = if small {
+            let header = row()
+                .w_full()
+                .child(
                     div()
-                        .text_color(rgb(muted))
-                        .max_w_full()
-                        .truncate()
-                        .child(self.part().notes.clone()),
+                        .text_sm()
+                        .text_color(rgb(self.accent()))
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .child(format!("{}/{}", self.index + 1, self.schedule.parts.len())),
                 )
-            });
+                .child(
+                    div()
+                        .min_w_0()
+                        .flex_1()
+                        .truncate()
+                        .font_weight(FontWeight::MEDIUM)
+                        .child(self.part().title.clone()),
+                )
+                .child(tool(
+                    cx,
+                    if self.config.visible {
+                        "Hide speaker"
+                    } else {
+                        "Show speaker"
+                    },
+                    if self.config.visible {
+                        symbol!("eye-off")
+                    } else {
+                        symbol!("eye")
+                    },
+                    |s, _, cx| s.toggle_output(cx),
+                ));
+            let actions = row()
+                .gap_1()
+                .child(
+                    tool(
+                        cx,
+                        "Previous assignment",
+                        symbol!("chevron-left"),
+                        |s, _, cx| s.choose(s.index.saturating_sub(1), cx),
+                    )
+                    .disabled(self.index == 0),
+                )
+                .child(play.w(px(108.)).h(px(38.)))
+                .child(tool(cx, "Reset", symbol!("rotate-ccw"), |s, _, cx| {
+                    s.reset(cx)
+                }))
+                .child(
+                    tool(
+                        cx,
+                        "Next assignment",
+                        symbol!("chevron-right"),
+                        |s, _, cx| s.choose(s.index + 1, cx),
+                    )
+                    .disabled(self.index + 1 == self.schedule.parts.len()),
+                );
+            col()
+                .items_center()
+                .justify_center()
+                .px_2()
+                .pt_1()
+                .pb_2()
+                .gap_1()
+                .when(stacked && list_visible, |d| d.h(px(310.)).flex_shrink_0())
+                .when(!stacked || !list_visible, |d| d.flex_1().min_w_0())
+                .child(header)
+                .child(row().flex_1().justify_center().child(countdown))
+                .when(adjustments_visible, |d| d.child(adjustments))
+                .child(actions)
+        } else {
+            col()
+                .flex_1()
+                .min_w_0()
+                .px_5()
+                .items_center()
+                .justify_center()
+                .gap(px(if compact { 10. } else { 16. }))
+                .child(
+                    col()
+                        .gap_1()
+                        .items_center()
+                        .max_w_full()
+                        .child(
+                            title(self.part().title.clone())
+                                .text_size(px(23.))
+                                .max_w_full()
+                                .truncate(),
+                        )
+                        .child(
+                            row()
+                                .text_color(rgb(muted))
+                                .text_sm()
+                                .child(div().size(px(8.)).rounded_full().bg(rgb(
+                                    if self.timer.active() {
+                                        if left <= warning as i64 {
+                                            color
+                                        } else {
+                                            self.accent()
+                                        }
+                                    } else {
+                                        muted
+                                    },
+                                )))
+                                .child(status.clone())
+                                .child(div().h(px(14.)).w_px().bg(rgb(line)).mx_1())
+                                .child(format!(
+                                    "{} of {}",
+                                    self.index + 1,
+                                    self.schedule.parts.len()
+                                )),
+                        ),
+                )
+                .child(countdown)
+                .child(adjustments)
+                .child(
+                    row()
+                        .mt_3()
+                        .child(
+                            btn(cx, "Previous", |s, _, cx| {
+                                s.choose(s.index.saturating_sub(1), cx)
+                            })
+                            .ghost()
+                            .icon(symbol!("chevron-left"))
+                            .w(px(108.))
+                            .disabled(self.index == 0),
+                        )
+                        .child(play.w(px(148.)).h(px(48.)))
+                        .child(
+                            btn(cx, "Next", |s, _, cx| s.choose(s.index + 1, cx))
+                                .ghost()
+                                .w(px(108.))
+                                .child(symbol!("chevron-right"))
+                                .disabled(self.index + 1 == self.schedule.parts.len()),
+                        ),
+                )
+                .child(
+                    btn(cx, "Reset", |s, _, cx| s.reset(cx))
+                        .ghost()
+                        .icon(symbol!("rotate-ccw")),
+                )
+                .when(!self.part().notes.is_empty(), |d| {
+                    d.child(
+                        div()
+                            .text_color(rgb(muted))
+                            .max_w_full()
+                            .truncate()
+                            .child(self.part().notes.clone()),
+                    )
+                })
+        };
+        if !list_visible {
+            return timer;
+        }
         let total = self.schedule.parts.iter().map(|p| p.seconds).sum::<u32>();
         let list = col()
             .id("parts")
@@ -363,7 +468,7 @@ impl Operator {
                                     })
                                     .child(p.title.clone()),
                             )
-                            .when(!p.section.is_empty(), |d| {
+                            .when(!small && !p.section.is_empty(), |d| {
                                 d.child(
                                     div()
                                         .text_sm()
@@ -383,43 +488,54 @@ impl Operator {
         let schedule = col()
             .bg(rgb(rail))
             .gap_2()
-            .border_l_1()
             .border_color(rgb(line))
-            .p_5()
-            .w(relative(0.39))
-            .child(
-                row()
-                    .justify_between()
-                    .child(title("Schedule").text_size(px(18.)))
-                    .child(
-                        btn(cx, "Edit", |s, w, cx| {
-                            s.draft = Some(s.schedule.clone());
-                            s.go(Page::Editor, w, cx)
-                        })
-                        .ghost()
-                        .icon(symbol!("pencil")),
-                    ),
-            )
-            .child(
-                div()
-                    .text_sm()
-                    .text_color(rgb(muted))
-                    .truncate()
-                    .child(self.schedule.source.clone()),
-            )
-            .child(list.mt_2())
-            .child(
-                row()
-                    .border_t_1()
-                    .border_color(rgb(line))
-                    .pt_3()
-                    .justify_between()
-                    .text_color(rgb(muted))
-                    .font_weight(FontWeight::MEDIUM)
-                    .child("Total timed")
-                    .child(digits(total.into())),
-            );
-        div().flex().flex_1().min_h_0().child(timer).child(schedule)
+            .when(stacked, |d| d.border_t_1().flex_1().min_h_0())
+            .when(!stacked, |d| d.border_l_1().w(relative(0.39)))
+            .p(px(if small { 8. } else { 20. }));
+        let schedule = if small {
+            schedule.child(list)
+        } else {
+            schedule
+                .child(
+                    row()
+                        .justify_between()
+                        .child(title("Schedule").text_size(px(18.)))
+                        .child(
+                            btn(cx, "Edit", |s, w, cx| {
+                                s.draft = Some(s.schedule.clone());
+                                s.go(Page::Editor, w, cx)
+                            })
+                            .ghost()
+                            .icon(symbol!("pencil")),
+                        ),
+                )
+                .child(
+                    div()
+                        .text_sm()
+                        .text_color(rgb(muted))
+                        .truncate()
+                        .child(self.schedule.source.clone()),
+                )
+                .child(list.mt_2())
+                .child(
+                    row()
+                        .border_t_1()
+                        .border_color(rgb(line))
+                        .pt_3()
+                        .justify_between()
+                        .text_color(rgb(muted))
+                        .font_weight(FontWeight::MEDIUM)
+                        .child("Total timed")
+                        .child(digits(total.into())),
+                )
+        };
+        div()
+            .flex()
+            .when(stacked, |d| d.flex_col())
+            .flex_1()
+            .min_h_0()
+            .child(timer)
+            .child(schedule)
     }
     fn displays(&self, cx: &Context<Self>) -> Div {
         let mut d = col()
@@ -477,6 +593,36 @@ impl Render for Operator {
             .text_size(px(15.))
             .gap_0();
         let home = self.page == Page::Timer;
+        if self.page == Page::Duration && mini(w.viewport_size()) {
+            return root.child(
+                div()
+                    .id("mini-duration")
+                    .flex_1()
+                    .overflow_y_scroll()
+                    .child(
+                        col()
+                            .p_3()
+                            .child(title("Set time (mm:ss)").text_size(px(16.)))
+                            .child(Input::new(&self.fields[0]))
+                            .when(!self.message.is_empty(), |d| d.child(self.message.clone()))
+                            .child(self.form_actions(cx)),
+                    ),
+            );
+        }
+        if home && mini(w.viewport_size()) {
+            let timer = self.home(w, cx);
+            if self.message.is_empty() {
+                return root.child(timer);
+            }
+            return root.child(
+                div().id("mini-message").flex_1().overflow_y_scroll().child(
+                    col()
+                        .p_3()
+                        .child(self.message.clone())
+                        .child(btn(cx, "Dismiss", |_, _, _| {})),
+                ),
+            );
+        }
         let mut header = row()
             .bg(rgb(surface))
             .h(px(68.))
@@ -556,8 +702,8 @@ impl Render for Operator {
                 .m_5()
                 .id(("content", self.fields.len()))
                 .flex_1()
-                .overflow_y_scroll()
-                .child(content.flex_shrink_0()),
+                .overflow_scroll()
+                .child(content.min_w(px(700.)).flex_shrink_0()),
         )
     }
 }

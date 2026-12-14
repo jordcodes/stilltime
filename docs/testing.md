@@ -33,3 +33,7 @@ Windows 11 ARM64 24H2 build 26100.4349, VMPal VirtIO GPU 3D driver 100.6.101.581
 - No physical hot-plug, extended fullscreen, mixed DPI, x64 hardware, Zoom or playback measurements were performed. A VM launch does not qualify the native Windows build pipeline.
 
 For this cross-build the guest compiled GPUI 0.3.0's unmodified shaders.hlsl with D3DCompileFromFile from the Windows system compiler, using the same eight module names, vertex and fragment entry points, vs_4_1 and ps_4_1 targets and optimisation level 3 as the renderer build script. The 16 compiled shader objects were supplied via GPUI_SHADERS_DIR to cargo-xwin on the Mac with static CRT enabled. Use the native Windows packaging script for distribution builds.
+
+### Compact operator regression
+
+Start a short countdown with speaker preview. Drag the operator to minimum width and height while running. Check the assignment, visibility button, navigation, pause/resume and reset. Watch the amber digits change to red overtime without clipping. Increase height to 256 logical pixels and set a duration. At 480 high verify the scrollable list below the timer. At 650 wide check side-by-side assignments. Restore the full toolbar at 820 × 580. Repeat with long titles, untimed items and hour-long durations. Close at minimum size, reopen and check placement. Repeat at each room display scale with Zoom and JW Library visible.

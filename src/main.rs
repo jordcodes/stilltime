@@ -263,7 +263,10 @@ fn main() -> std::io::Result<()> {
             WindowOptions {
                 window_bounds: Some(WindowBounds::Windowed(bounds)),
                 display_id,
-                window_min_size: Some(size(px(820.), px(580.))),
+                window_min_size: Some(size(
+                    px(display::MIN_WIDTH as f32),
+                    px(display::MIN_HEIGHT as f32),
+                )),
                 ..Default::default()
             },
             move |w, cx| {

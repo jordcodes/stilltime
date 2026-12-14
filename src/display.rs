@@ -1,4 +1,6 @@
 use super::*;
+pub const MIN_WIDTH: i32 = 260;
+pub const MIN_HEIGHT: i32 = 200;
 pub fn operator_bounds(
     saved: Option<[i32; 4]>,
     monitor: Option<DisplayId>,
@@ -9,8 +11,8 @@ pub fn operator_bounds(
             point(px(x as f32), px(y as f32)),
             size(px(width as f32), px(height as f32)),
         );
-        if width >= 820
-            && height >= 580
+        if width >= MIN_WIDTH
+            && height >= MIN_HEIGHT
             && cx
                 .displays()
                 .iter()

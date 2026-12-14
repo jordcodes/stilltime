@@ -6,6 +6,7 @@
 - [x] Offline schedules, formats and override tests
 - [x] Operator, speaker routing, editing, preferences
 - [x] Review branded toolbar, countdown and compact layout on macOS and Windows 11 ARM64 in VMPal
+- [x] Check 260 × 200 operator view and narrow schedule on macOS and Windows 11 in VMPal
 - [x] Release bundles, CI and notices
 - [x] Local quality checks and performance samples
 - [x] Portable x64 launch, timer, preview, missing display and 12 tests on Windows 11 ARM64 in VMPal

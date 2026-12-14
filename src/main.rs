@@ -45,6 +45,8 @@ impl Page {
     }
 }
 
+pub struct ClockPulse;
+
 struct Operator {
     store: Store,
     config: Config,
@@ -57,6 +59,8 @@ struct Operator {
     timer: Clock,
     last_tick: Option<(Phase, i64)>,
     wake: Option<Task<()>>,
+    clock: Entity<ClockPulse>,
+    countdown: Entity<ui::CountdownView>,
     page: Page,
     fields: Vec<Entity<TextField>>,
     message: String,
@@ -95,10 +99,14 @@ impl Operator {
         self.set_page(Page::Timer);
         self.reset(cx)
     }
+    fn notify_clock(&self, cx: &mut Context<Self>) {
+        self.clock.update(cx, |_, cx| cx.notify());
+    }
     fn reset(&mut self, cx: &mut Context<Self>) {
         self.timer = Clock::new(self.part().seconds);
         self.last_tick = None;
         self.wake = None;
+        self.notify_clock(cx);
         cx.notify()
     }
     fn choose(&mut self, i: usize, cx: &mut Context<Self>) {
@@ -112,7 +120,7 @@ impl Operator {
         self.scroll.scroll_to_item(i);
         self.reset(cx)
     }
-    fn sync_timer(&mut self, force_notify: bool, cx: &mut Context<Self>) {
+    fn sync_timer(&mut self, notify_operator: bool, cx: &mut Context<Self>) {
         let now = Instant::now();
         let reading = self.timer.read(now);
         if self.timer.bell_due(now) && self.part().bell.unwrap_or(self.config.bell) {
@@ -124,9 +132,13 @@ impl Operator {
                 let _ = this.update(cx, |s, cx| s.sync_timer(false, cx));
             })
         });
-        if force_notify || self.last_tick != Some(reading) {
+        if notify_operator {
             self.last_tick = Some(reading);
+            self.notify_clock(cx);
             cx.notify();
+        } else if self.last_tick != Some(reading) {
+            self.last_tick = Some(reading);
+            self.notify_clock(cx);
         }
     }
     fn tick(&mut self, cx: &mut Context<Self>) {
@@ -144,6 +156,8 @@ impl Operator {
         let schedule = config.library.resolve(kind, date, &config.language);
         let timer = Clock::new(schedule.parts[0].seconds);
         let weak = cx.weak_entity();
+        let clock = cx.new(|_| ClockPulse);
+        let countdown = ui::CountdownView::new(weak.clone(), clock.clone(), w, cx);
         {
             let weak = weak.clone();
             cx.observe_displays(move |_, cx| {
@@ -154,16 +168,15 @@ impl Operator {
             })
             .detach();
         }
-        // A macOS display link can stop delivering frames even while the timer
-        // advances. Present the operator window on state changes only, after GPUI
-        // releases the model (Speaker invalidates itself only when its reading changes).
+        // A macOS display link can stop delivering frames even while state
+        // updates. Mark the NSView for display without forcing a full view-cache
+        // refresh of clean siblings.
         #[cfg(target_os = "macos")]
         {
             let main_handle = w.window_handle();
             cx.observe_self(move |_, cx| {
                 cx.defer(move |cx| {
                     let _ = main_handle.update(cx, |_, window, _| {
-                        window.refresh();
                         display::invalidate(window);
                     });
                 });
@@ -240,6 +253,8 @@ impl Operator {
             timer,
             last_tick: None,
             wake: None,
+            clock,
+            countdown,
             page: Page::Timer,
             fields: vec![],
             message,

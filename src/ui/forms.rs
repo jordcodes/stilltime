@@ -409,6 +409,7 @@ impl Operator {
                 }
                 self.config = c;
                 self.save();
+                self.notify_clock(cx);
             }
             Page::Duration => {
                 let seconds = duration(&v(0))?;
@@ -418,6 +419,7 @@ impl Operator {
                 self.wake = None;
                 self.last_tick = None;
                 self.timer = Clock::new(seconds);
+                self.notify_clock(cx);
             }
             _ => {}
         }
@@ -461,6 +463,7 @@ impl Operator {
                                 |s, _, cx| {
                                     s.config.dark = !s.config.dark;
                                     s.theme(cx);
+                                    s.notify_clock(cx);
                                     s.save()
                                 },
                             ))

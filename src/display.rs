@@ -98,13 +98,29 @@ impl Operator {
 pub struct Speaker {
     owner: Entity<Operator>,
     shown: SpeakerSnapshot,
+    last_move: Instant,
     hide: Option<Task<()>>,
 }
 impl Speaker {
     fn hide_later(&mut self, w: &Window, cx: &mut Context<Self>) {
+        self.last_move = Instant::now();
+        if self.hide.is_some() {
+            return;
+        }
         self.hide = Some(cx.spawn_in(w, async move |this, cx| {
-            cx.background_executor().timer(Duration::from_secs(2)).await;
+            loop {
+                let remaining = this
+                    .read_with(cx, |s, _| {
+                        Duration::from_secs(2).saturating_sub(s.last_move.elapsed())
+                    })
+                    .unwrap_or(Duration::ZERO);
+                if remaining.is_zero() {
+                    break;
+                }
+                cx.background_executor().timer(remaining).await;
+            }
             let _ = this.update_in(cx, |s, w, cx| {
+                s.hide = None;
                 if w.is_window_hovered() {
                     s.owner.read(cx).platform.hide_cursor_until_mouse_moves()
                 }
@@ -202,6 +218,7 @@ impl Operator {
             return;
         }
         let owner = cx.entity();
+        let clock = self.clock.clone();
         let bounds = WindowBounds::centered(id, size(px(600.), px(320.)), cx);
         let task = cx.open_window(
             WindowOptions {
@@ -215,15 +232,15 @@ impl Operator {
                 let speaker_window = w.window_handle();
                 cx.new(|cx| {
                     let shown = owner.read(cx).speaker_snapshot(Instant::now());
-                    cx.observe(&owner, move |speaker: &mut Speaker, owner, cx| {
-                        let next = owner.read(cx).speaker_snapshot(Instant::now());
+                    let owner_for_obs = owner.clone();
+                    cx.observe(&clock, move |speaker: &mut Speaker, _, cx| {
+                        let next = owner_for_obs.read(cx).speaker_snapshot(Instant::now());
                         if next != speaker.shown {
                             speaker.shown = next;
                             cx.notify();
                             #[cfg(target_os = "macos")]
                             cx.defer(move |cx| {
                                 let _ = speaker_window.update(cx, |_, window, _| {
-                                    window.refresh();
                                     invalidate(window);
                                 });
                             });
@@ -235,6 +252,7 @@ impl Operator {
                     let mut s = Speaker {
                         owner,
                         shown,
+                        last_move: Instant::now(),
                         hide: None,
                     };
                     s.hide_later(w, cx);

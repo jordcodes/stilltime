@@ -409,7 +409,6 @@ impl TextField {
             cx.observe_self(move |_, cx| {
                 cx.defer(move |cx| {
                     let _ = handle.update(cx, |_, window, _| {
-                        window.refresh();
                         crate::display::invalidate(window);
                     });
                 });

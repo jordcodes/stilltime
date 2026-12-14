@@ -1,10 +1,143 @@
-use crate::{Kind, Operator, Page, Tone, digits, display, tone};
+use crate::{ClockPulse, Kind, Operator, Page, Tone, digits, display, tone};
 use gpui::{prelude::*, *};
 use std::time::Instant;
 use stilltime::provider::{LocalFile, ScheduleProvider, duration};
 mod forms;
 pub(crate) mod widgets;
 use widgets::{Button, Palette, TextField, ThemeGlobal, icon};
+
+pub struct CountdownView {
+    owner: WeakEntity<Operator>,
+}
+
+impl CountdownView {
+    pub fn new(
+        owner: WeakEntity<Operator>,
+        clock: Entity<ClockPulse>,
+        w: &Window,
+        cx: &mut App,
+    ) -> Entity<Self> {
+        let handle = w.window_handle();
+        cx.new(|cx| {
+            cx.observe(&clock, move |_, _, cx| {
+                cx.notify();
+                #[cfg(target_os = "macos")]
+                cx.defer(move |cx| {
+                    let _ = handle.update(cx, |_, window, _| {
+                        display::invalidate(window);
+                    });
+                });
+                #[cfg(not(target_os = "macos"))]
+                let _ = handle;
+            })
+            .detach();
+            Self { owner }
+        })
+    }
+}
+
+impl Render for CountdownView {
+    fn render(&mut self, w: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let Some(owner) = self.owner.upgrade() else {
+            return div();
+        };
+        let op = owner.read(cx);
+        let p = op.palette();
+        let viewport = w.viewport_size();
+        let layout = Layout::for_size(viewport);
+        let small = !layout.toolbar();
+        let stacked = viewport.width < px(650.);
+        let can_list = !stacked || viewport.height >= px(480.);
+        let list_visible = can_list && !op.collapsed;
+        let width = f32::from(viewport.width);
+        let height = f32::from(viewport.height);
+        let rail_width = (width * 0.33).clamp(235., 430.);
+        let available = if stacked || !list_visible {
+            width
+        } else {
+            width - rail_width
+        };
+        let (phase, left) = op.timer.read(Instant::now());
+        let part = op.part();
+        let timed = part.seconds > 0;
+        let warning = part.warning.unwrap_or(op.config.warning);
+        let alert = tone(phase, left, warning, timed);
+        let color = match alert {
+            Tone::Overtime => p.overtime,
+            Tone::Warning => p.warning,
+            Tone::Normal => p.ink,
+        };
+        let label = if timed {
+            SharedString::from(digits(left))
+        } else {
+            SharedString::new_static("—")
+        };
+        #[cfg(feature = "smoke")]
+        eprintln!("operator {label}");
+        let adjustments_visible = layout != Layout::Mini;
+        let compact = height < 630.;
+        let font = if small {
+            let controls = if adjustments_visible { 148. } else { 102. };
+            ((available - 24.) / (label.len().max(5) as f32 * 0.61))
+                .min((height - controls) / 1.13)
+                .clamp(24., 124.)
+        } else {
+            ((available - 56.) / (label.len().max(5) as f32 * 0.62))
+                .clamp(48., if compact { 116. } else { 166. })
+        };
+        let status = if timed { phase.label() } else { "Untimed" };
+        let countdown = div()
+            .font_family(display::digit_face())
+            .font_features(display::tabular())
+            .text_size(px(font))
+            .line_height(px(font * 1.13))
+            .font_weight(FontWeight::SEMIBOLD)
+            .text_color(rgb(color))
+            .id("countdown")
+            .role(Role::Timer)
+            .aria_label(format!("{} {status} {label}", part.title))
+            .child(label);
+        if small {
+            row().w_full().justify_center().child(countdown)
+        } else {
+            let dot_color = if op.timer.active() {
+                if alert == Tone::Normal {
+                    p.accent
+                } else {
+                    color
+                }
+            } else {
+                p.muted
+            };
+            col()
+                .w_full()
+                .items_center()
+                .gap(px(if compact { 10. } else { 16. }))
+                .child(
+                    col()
+                        .gap_1()
+                        .items_center()
+                        .max_w_full()
+                        .child(
+                            title(part.title.clone())
+                                .text_size(px(23.))
+                                .max_w_full()
+                                .truncate(),
+                        )
+                        .child(
+                            row()
+                                .text_color(rgb(p.muted))
+                                .text_sm()
+                                .child(div().size(px(8.)).rounded_full().bg(rgb(dot_color)))
+                                .child(status)
+                                .child(div().h(px(14.)).w_px().bg(rgb(p.line)).mx_1())
+                                .child(format!("{} of {}", op.index + 1, op.schedule.parts.len())),
+                        ),
+                )
+                .child(countdown)
+        }
+    }
+}
 
 fn brand() -> Div {
     // Use the same geometry as the application icon without waiting for an
@@ -183,11 +316,12 @@ impl Operator {
                 "Hide schedule"
             },
             "icons/sidebar.svg",
-            |s, _, _| {
+            |s, _, cx| {
                 s.collapsed = !s.collapsed;
                 if !s.collapsed {
                     s.scroll.scroll_to_item(s.index)
                 }
+                s.notify_clock(cx);
             },
         )
         .selected(!self.collapsed)
@@ -280,47 +414,11 @@ impl Operator {
         height: f32,
         cx: &Context<Self>,
     ) -> Div {
-        let (phase, left) = self.timer.read(Instant::now());
         let part = self.part();
         let timed = part.seconds > 0;
-        let warning = part.warning.unwrap_or(self.config.warning);
-        let alert = tone(phase, left, warning, timed);
-        let color = match alert {
-            Tone::Overtime => p.overtime,
-            Tone::Warning => p.warning,
-            Tone::Normal => p.ink,
-        };
-        let label = if timed {
-            SharedString::from(digits(left))
-        } else {
-            SharedString::new_static("—")
-        };
-        #[cfg(feature = "smoke")]
-        eprintln!("operator {label}");
         let small = !layout.toolbar();
         let adjustments_visible = layout != Layout::Mini;
         let compact = height < 630.;
-        let font = if small {
-            let controls = if adjustments_visible { 148. } else { 102. };
-            ((available - 24.) / (label.len().max(5) as f32 * 0.61))
-                .min((height - controls) / 1.13)
-                .clamp(24., 124.)
-        } else {
-            ((available - 56.) / (label.len().max(5) as f32 * 0.62))
-                .clamp(48., if compact { 116. } else { 166. })
-        };
-        let status = if timed { phase.label() } else { "Untimed" };
-        let countdown = div()
-            .font_family(display::digit_face())
-            .font_features(display::tabular())
-            .text_size(px(font))
-            .line_height(px(font * 1.13))
-            .font_weight(FontWeight::SEMIBOLD)
-            .text_color(rgb(color))
-            .id("countdown")
-            .role(Role::Timer)
-            .aria_label(format!("{} {status} {label}", part.title))
-            .child(label);
         let play = self
             .btn(
                 cx,
@@ -429,22 +527,14 @@ impl Operator {
                 .child(
                     row()
                         .flex_1()
+                        .w_full()
                         .max_h(px(196.))
                         .justify_center()
-                        .child(countdown),
+                        .child(self.countdown.clone()),
                 )
                 .when(adjustments_visible, |d| d.child(adjustments))
                 .child(actions)
         } else {
-            let dot_color = if self.timer.active() {
-                if alert == Tone::Normal {
-                    p.accent
-                } else {
-                    color
-                }
-            } else {
-                p.muted
-            };
             col()
                 .flex_1()
                 .min_w_0()
@@ -452,32 +542,7 @@ impl Operator {
                 .items_center()
                 .justify_center()
                 .gap(px(if compact { 10. } else { 16. }))
-                .child(
-                    col()
-                        .gap_1()
-                        .items_center()
-                        .max_w_full()
-                        .child(
-                            title(part.title.clone())
-                                .text_size(px(23.))
-                                .max_w_full()
-                                .truncate(),
-                        )
-                        .child(
-                            row()
-                                .text_color(rgb(p.muted))
-                                .text_sm()
-                                .child(div().size(px(8.)).rounded_full().bg(rgb(dot_color)))
-                                .child(status)
-                                .child(div().h(px(14.)).w_px().bg(rgb(p.line)).mx_1())
-                                .child(format!(
-                                    "{} of {}",
-                                    self.index + 1,
-                                    self.schedule.parts.len()
-                                )),
-                        ),
-                )
-                .child(countdown)
+                .child(self.countdown.clone())
                 .child(adjustments)
                 .child(
                     row()

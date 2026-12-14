@@ -10,7 +10,7 @@ Use the three ZIPs from a single trusted native build and their matching SHA-256
 mkdir -p target/site-packages
 gh run download RUN_ID --pattern 'stilltime-*' --dir target/site-packages
 cd target/site-packages
-cat stilltime-*/*.zip.sha256 > SHA256SUMS
+cat stilltime-*/*.zip.sha256 | tr -d '\r' > SHA256SUMS
 cp stilltime-*/*.zip .
 cd ../..
 python3 scripts/build_site.py target/site-packages v0.1.0-preview

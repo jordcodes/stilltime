@@ -1,12 +1,26 @@
+use crate::timer::MAX_SECONDS;
 use chrono::{Datelike, Days, NaiveDate, NaiveDateTime, NaiveTime};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, HashSet};
+
+pub const MAX_PARTS: usize = 200;
+pub const MAX_SHORT_TEXT: usize = 256;
+pub const MAX_NOTES_TEXT: usize = 4_096;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Kind {
     Midweek,
     Weekend,
     Custom,
+}
+impl Kind {
+    pub const fn label(self) -> &'static str {
+        match self {
+            Self::Midweek => "Midweek",
+            Self::Weekend => "Weekend",
+            Self::Custom => "Custom",
+        }
+    }
 }
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct Part {
@@ -49,19 +63,26 @@ impl Schedule {
     pub fn validate(&self) -> Result<(), String> {
         let mut ids = HashSet::new();
         if self.id.trim().is_empty()
+            || self.id.len() > MAX_SHORT_TEXT
             || self.source.trim().is_empty()
+            || self.source.len() > MAX_SHORT_TEXT
             || self.language.trim().is_empty()
+            || self.language.len() > MAX_SHORT_TEXT
             || self.parts.is_empty()
-            || self.parts.len() > 200
+            || self.parts.len() > MAX_PARTS
         {
             return Err("Provide an ID, source, language and 1–200 assignments.".into());
         }
         for p in &self.parts {
             if p.id.trim().is_empty()
+                || p.id.len() > MAX_SHORT_TEXT
                 || !ids.insert(&p.id)
                 || p.title.trim().is_empty()
-                || p.seconds > 86400
-                || p.warning.is_some_and(|n| n > 86400)
+                || p.title.len() > MAX_SHORT_TEXT
+                || p.section.len() > MAX_SHORT_TEXT
+                || p.notes.len() > MAX_NOTES_TEXT
+                || p.seconds > MAX_SECONDS
+                || p.warning.is_some_and(|n| n > MAX_SECONDS)
             {
                 return Err(
                     "Each assignment needs a unique ID, a title and times up to 24 hours.".into(),
@@ -70,6 +91,9 @@ impl Schedule {
         }
         Ok(())
     }
+    pub fn total_seconds(&self) -> u32 {
+        self.parts.iter().map(|p| p.seconds).sum()
+    }
     pub fn reorder(&mut self, from: usize, to: usize) {
         if from < self.parts.len() && to < self.parts.len() {
             let part = self.parts.remove(from);
@@ -77,10 +101,13 @@ impl Schedule {
         }
     }
     pub fn duplicate(&self) -> Self {
+        self.duplicate_with_source("Local copy".into())
+    }
+    pub fn duplicate_with_source(&self, source: String) -> Self {
         Self {
             id: id(),
             kind: Kind::Custom,
-            source: "Local copy".into(),
+            source,
             ..self.clone()
         }
     }
@@ -101,7 +128,8 @@ pub struct Slot {
 }
 pub fn select(now: NaiveDateTime, slots: &[Slot; 2]) -> (Kind, NaiveDate) {
     let candidate = |slot: &Slot| {
-        let days = (7 + slot.day - now.weekday().number_from_monday()) % 7;
+        let day = slot.day.clamp(1, 7);
+        let days = (7 + day - now.weekday().number_from_monday()) % 7;
         let date = now.date() + Days::new(days as u64);
         let start = date.and_time(slot.time);
         if start + chrono::Duration::hours(3) < now {

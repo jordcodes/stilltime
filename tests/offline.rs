@@ -110,9 +110,33 @@ fn practice_template_is_valid_and_reusable() {
 #[test]
 fn duration_bounds() {
     assert_eq!(duration("24:00:00").unwrap(), 86400);
-    for d in ["24:00:01", "60:99", "-1:00", "999999999:00", "2:2:2:2"] {
+    for d in [
+        "24:00:01",
+        "60:99",
+        "-1:00",
+        "+5:00",
+        "5:+00",
+        "999999999:00",
+        "2:2:2:2",
+    ] {
         assert!(duration(d).is_err())
     }
+}
+#[test]
+fn validation_caps_and_log_sanitization() {
+    let mut s = starter();
+    s.parts[0].title = "x".repeat(MAX_SHORT_TEXT + 1);
+    assert!(s.validate().is_err());
+    s.parts[0].title = "Valid".into();
+    s.parts[0].notes = "n".repeat(MAX_NOTES_TEXT + 1);
+    assert!(s.validate().is_err());
+
+    let dir = tempfile::tempdir().unwrap();
+    let store = Store::open(dir.path().into()).unwrap();
+    store.log("first\nforged\r\x1b[31m");
+    let log = std::fs::read_to_string(dir.path().join("diagnostics.log")).unwrap();
+    assert_eq!(log.lines().count(), 1);
+    assert!(!log.contains('\x1b'));
 }
 #[test]
 fn one_bell_even_after_extension() {

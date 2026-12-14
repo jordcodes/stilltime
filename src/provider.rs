@@ -1,7 +1,9 @@
-use crate::schedule::*;
+use crate::{schedule::*, timer::MAX_SECONDS};
 use chrono::NaiveDate;
 use serde::Deserialize;
 use std::{io::Read, path::Path};
+
+const MAX_SCHEDULE_BYTES: u64 = 1_048_576;
 
 pub trait ScheduleProvider {
     fn load(&self) -> Result<Schedule, String>;
@@ -38,12 +40,17 @@ pub fn duration(value: &str) -> Result<u32, String> {
     let numbers = value
         .trim()
         .split(':')
-        .map(str::parse::<u32>)
+        .map(|part| {
+            if part.is_empty() || !part.bytes().all(|b| b.is_ascii_digit()) {
+                return Err(());
+            }
+            part.parse::<u32>().map_err(|_| ())
+        })
         .collect::<Result<Vec<_>, _>>()
         .map_err(|_| invalid)?;
     match numbers.as_slice() {
-        [m, s] if *m <= 1440 && *s < 60 && m * 60 + s <= 86400 => Ok(m * 60 + s),
-        [h, m, s] if *h <= 24 && *m < 60 && *s < 60 && h * 3600 + m * 60 + s <= 86400 => {
+        [m, s] if *m <= 1440 && *s < 60 && m * 60 + s <= MAX_SECONDS => Ok(m * 60 + s),
+        [h, m, s] if *h <= 24 && *m < 60 && *s < 60 && h * 3600 + m * 60 + s <= MAX_SECONDS => {
             Ok(h * 3600 + m * 60 + s)
         }
         _ => Err(invalid.into()),
@@ -51,11 +58,15 @@ pub fn duration(value: &str) -> Result<u32, String> {
 }
 impl ScheduleProvider for LocalFile<'_> {
     fn load(&self) -> Result<Schedule, String> {
+        let file = std::fs::File::open(self.path).map_err(|e| e.to_string())?;
+        if !file.metadata().map_err(|e| e.to_string())?.is_file() {
+            return Err("Select a regular JSON or XML file.".into());
+        }
         let mut data = String::new();
-        std::fs::File::open(self.path)
-            .and_then(|f| f.take(1_048_577).read_to_string(&mut data))
+        file.take(MAX_SCHEDULE_BYTES + 1)
+            .read_to_string(&mut data)
             .map_err(|e| e.to_string())?;
-        if data.len() > 1_048_576 {
+        if data.len() as u64 > MAX_SCHEDULE_BYTES {
             return Err("Schedule exceeds 1 MiB.".into());
         }
         let schedule: Schedule = if data

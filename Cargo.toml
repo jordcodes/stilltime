@@ -20,7 +20,7 @@ jiff = {version="0.2",default-features=false,features=["std","tz-system","serde"
 debug = 0
 [profile.release]
 opt-level = "s"
-lto = "thin"
+lto = true
 codegen-units = 1
 panic = "abort"
 strip = true

@@ -22,3 +22,14 @@ Use a non-live session, an independent stopwatch and a backup timer. Record comm
 ## Locally observed
 
 Apple Silicon, one built-in panel. Edited and saved an extra practice assignment, saw it after restart, and used Start, Pause and Next. Found a reentrant close panic and stalled frame delivery, then fixed both. The release-mode rehearsal subsequently observed matching operator and speaker readings through zero and overtime and successfully closed and reopened output. The Intel binary opened under Rosetta. These observations do not mark the physical matrix complete.
+
+### VMPal rehearsal, 14 December 2026
+
+Windows 11 ARM64 24H2 build 26100.4349, VMPal VirtIO GPU 3D driver 100.6.101.58119, one virtual display at 1512 × 949 logical pixels. Ran the x64 release from File Explorer as a standard user. The guest had no Cargo or fxc on PATH. The executable used the Windows GUI subsystem. The four timer tests and eight offline integration tests also passed as Windows x64 executables in this VM.
+
+- Applied a custom 18-second countdown. The two windows showed matching amber 00:09 readings.
+- Paused at 00:03, confirmed the value held and resumed. Observed overtime, hid and reopened the preview and confirmed matching +00:08 readings. Reset restored 05:00.
+- Simulated a missing saved monitor with a nonexistent display UUID and visibility enabled. One operator window opened with an unavailable-display warning. Restored the original settings and relaunched from Explorer.
+- No physical hot-plug, extended fullscreen, mixed DPI, x64 hardware, Zoom or playback measurements were performed. A VM launch does not qualify the native Windows build pipeline.
+
+For this cross-build the guest compiled GPUI 0.3.0's unmodified shaders.hlsl with D3DCompileFromFile from the Windows system compiler, using the same eight module names, vertex and fragment entry points, vs_4_1 and ps_4_1 targets and optimisation level 3 as the renderer build script. The 16 compiled shader objects were supplied via GPUI_SHADERS_DIR to cargo-xwin on the Mac with static CRT enabled. Use the native Windows packaging script for distribution builds.

@@ -4,7 +4,7 @@ A native, offline meeting timer for a volunteer operating media and Zoom on the 
 
 StillTime is an independent, community-developed open-source project. It is not affiliated with, endorsed by, or officially supported by Jehovah's Witnesses or the Watch Tower Bible and Tract Society.
 
-**Evaluation build.** Apple Silicon has been exercised locally. Intel macOS has been cross-compiled. Windows x64 has passed cross-target type checking only. Validate your displays before relying on it during a meeting. Keep a backup timer.
+**Evaluation build.** Apple Silicon has been exercised locally. Intel macOS has been cross-compiled. The portable x64 app ran on Windows 11 ARM64 under VMPal emulation. Physical x64 hardware still needs testing. Validate your displays before relying on it during a meeting. Keep a backup timer.
 
 ## Installation
 

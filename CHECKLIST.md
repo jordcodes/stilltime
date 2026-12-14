@@ -7,7 +7,8 @@
 - [x] Operator, speaker routing, editing, preferences
 - [x] Release bundles, CI and notices
 - [x] Local quality checks and performance samples
-- [ ] Native Windows compilation and portable launch
+- [x] Portable x64 launch, timer, preview, missing display and 12 tests on Windows 11 ARM64 in VMPal
+- [ ] Native Windows compilation and physical x64 launch
 - [ ] Intel Mac launch and physical extended desktop tests
 - [ ] Meeting-room rehearsal with Zoom and video
 - [ ] Review supplemental licence coverage and sign platform builds before public distribution

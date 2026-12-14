@@ -18,4 +18,5 @@
 - [ ] Obtain explicit source permissions before considering online import
 - [x] Check snapped Windows split view with 14 sample items, schedule toggle and operator pin in VMPal
 - [x] Codebase performance, security and cleanup audit: remove `gpui-component`, optimize redraws/release profile, harden validation and re-verify macOS rehearsal + Windows target type check
-- [ ] Re-verify updated native Windows x64 build in VMPal / physical Windows after removing `gpui-component`
+- [x] Run optimised cross-built x64 release and all 19 tests in Windows 11 ARM64 VMPal after removing `gpui-component`
+- [ ] Repeat on a physical Windows x64 PC with native MSVC build and extended displays

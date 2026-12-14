@@ -8,14 +8,14 @@ Apple M4 Max, macOS 26.6.2, built-in Retina panel, 1512 × 982 logical pixels. R
 
 | Observation | Result |
 | --- | --- |
-| Idle, seconds 4–14 | 0.01 s CPU delta (0.00 s across seconds 9–14), 73.4–77.6 MiB RSS |
-| Countdown and overtime, seconds 15–32 | 0.07 s CPU in 18 s, about 0.39% of one core, 83.1–87.3 MiB RSS |
-| arm64 release executable (`opt-level = "s"`, thin LTO, abort) | 7,495,216 bytes (down from 21,477,872 bytes) |
-| App process to first visible window, arm64 | 743, 317, 250, 229, 229 ms, median 250 ms |
+| Idle, seconds 3–12 | 0.00 s CPU delta, 97.1 MiB RSS (macOS deferred page reclamation varies per run; 73.4–77.6 MiB observed on prior run) |
+| Countdown and overtime, seconds 13–32 | 0.08 s CPU in 19 s (~0.42% of one core; 0.25% in first 12 s), 86.1–90.2 MiB RSS |
+| arm64 release executable (`opt-level = "s"`, full LTO, abort) | 5,650,560 bytes (down 73.7% from 21,477,872 bytes) |
+| App process to first visible window, arm64 | 493, 168, 159, 204, 170 ms, median 170 ms |
 | Earlier packaged Intel Mac executable (pre-cleanup) | 22,297,280 bytes (rebuild pending) |
 | First observed x64 launch under Rosetta (pre-cleanup) | 4.16 s, translation overhead possible |
 
-Removing `gpui-component` (128 transitive crates), adding static SVG `AssetSource`, deduplicating redraws and enabling thin LTO with size optimisation cut the arm64 binary by 65%, reduced idle RSS by ~21 MiB (from 98.3 MiB) and lowered active RSS by ~14 MiB (from 98.4–101.7 MiB). Memory still exceeds the 30/50 MiB aspirational targets under GPUI's native Metal + font + accessibility stack; remaining RSS is dominated by GPUI/AppKit/Metal allocations. The launch probe measures WindowServer visibility, not first usable input or a cold boot. GPU, idle network tracing, cold startup, Intel hardware, native Windows builds and physical external reliability are unmeasured. No OnlyT result is implied.
+Removing `gpui-component` (128 transitive crates), replacing `chrono` with `jiff`, isolating 1-second ticks into `CountdownView`, adding static SVG `AssetSource`, and enabling full LTO with size optimisation cut the arm64 binary by 73.7% (from 21.48 MB to 5.65 MB), cut startup CPU from 0.43 s to 0.20 s, and kept idle CPU at 0.00%. On Windows, GPUI 0.3's `gpui_platform_windows` backend runs a 60 Hz `DwmFlush`/`RedrawWindow` vsync thread even when idle, which explains the ~2.2–2.6% idle CPU seen under ARM64-to-x64 emulation in VMPal. Memory RSS on macOS still reflects GPUI/AppKit/Metal shared mappings; on Windows, private working set measured 14.22 MiB. The launch probe measures WindowServer visibility, not first usable input or a cold boot. GPU, idle network tracing, cold startup, Intel hardware, native Windows builds and physical external reliability are unmeasured. No OnlyT result is implied.
 
 ## Windows 11 VM check after widget migration
 

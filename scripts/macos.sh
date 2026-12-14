@@ -16,6 +16,7 @@ fi
 version=$(awk -F '"' '/^version =/{print $2;exit}' Cargo.toml)
 bundle="dist/$suffix/StillTime.app"
 zip="stilltime-macos-$suffix.zip"
+rm -rf "dist/$suffix" "dist/$zip" "dist/$zip.sha256"
 mkdir -p "$bundle/Contents/"{MacOS,Resources}
 cp "$bin" "$bundle/Contents/MacOS/StillTime"
 cp assets/StillTime.icns "$bundle/Contents/Resources/"

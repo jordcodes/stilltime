@@ -18,6 +18,7 @@ jobs:
       - run: rustup toolchain install 1.100.1 --profile minimal --component rustfmt,clippy
       - run: cargo fmt --check
       - run: cargo clippy --locked --all-targets -- -D warnings
+      - run: cargo clippy --locked --all-targets --features smoke -- -D warnings
       - run: cargo test --locked
       - run: cargo install cargo-bundle-licenses --version 5.0.0 --locked
       - if: runner.os == 'macOS'

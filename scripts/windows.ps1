@@ -3,6 +3,7 @@ $env:CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_RUSTFLAGS = "-C target-feature=+crt-sta
 cargo build --locked --release --target x86_64-pc-windows-msvc
 if ($LASTEXITCODE) { throw "Release compilation failed" }
 $folder = "dist/windows"
+if (Test-Path $folder) { Remove-Item -Recurse -Force $folder }
 New-Item -Force -ItemType Directory $folder | Out-Null
 Copy-Item target/x86_64-pc-windows-msvc/release/stilltime.exe "$folder/StillTime.exe"
 Copy-Item README.md,LICENSE,CONTRIBUTING.md $folder

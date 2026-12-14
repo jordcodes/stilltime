@@ -3,7 +3,7 @@
 - [x] Inspect native GPUI releases and schedule permissions
 - [x] Dual-window spike on macOS
 - [x] Timer and boundary tests
-- [ ] Offline schedules, formats and override tests
+- [x] Offline schedules, formats and override tests
 - [ ] Operator, speaker routing, editing, preferences
 - [ ] Release bundles, CI and notices
 - [ ] Local quality checks and performance samples

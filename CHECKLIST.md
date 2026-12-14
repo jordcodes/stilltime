@@ -1,7 +1,7 @@
 # Evaluation checklist
 
 - [x] Inspect native GPUI releases and schedule permissions
-- [ ] Dual-window spike on macOS
+- [x] Dual-window spike on macOS
 - [ ] Timer and boundary tests
 - [ ] Offline schedules, formats and override tests
 - [ ] Operator, speaker routing, editing, preferences

@@ -1,70 +1,221 @@
+#![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
+mod display;
+mod ui;
+use chrono::{Local, NaiveDate};
 use gpui::{prelude::*, *};
-use std::time::{Duration, Instant};
+use gpui_component::{Root, Theme, ThemeMode, input::InputState};
+use std::{
+    collections::HashSet,
+    rc::Rc,
+    time::{Duration, Instant},
+};
+use stilltime::{schedule::*, store::*, timer::*};
 
-struct Screen(Entity<Instant>);
-impl Render for Screen {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let left = 60u64.saturating_sub(self.0.read(cx).elapsed().as_secs());
-        eprintln!("screen {:?} remaining {left}", cx.entity_id());
-        div()
-            .size_full()
-            .bg(black())
-            .text_color(white())
-            .text_size(px(72.))
-            .flex()
-            .items_center()
-            .justify_center()
-            .child(format!("0:{left:02}"))
+#[derive(PartialEq, Clone, Copy)]
+enum Page {
+    Timer,
+    Meetings,
+    Display,
+    Settings,
+    Editor,
+    Part(usize),
+    Duration,
+    Restore,
+}
+struct Operator {
+    store: Store,
+    config: Config,
+    schedule: Schedule,
+    index: usize,
+    done: HashSet<String>,
+    timer: stilltime::timer::Timer,
+    wake: Option<Task<()>>,
+    page: Page,
+    fields: Vec<Entity<InputState>>,
+    message: String,
+    output: Option<WindowHandle<display::Speaker>>,
+    generation: u64,
+    platform: Rc<dyn Platform>,
+    resize: Option<Task<()>>,
+    draft: Option<Schedule>,
+}
+impl Operator {
+    fn date(&self) -> NaiveDate {
+        self.schedule
+            .date
+            .unwrap_or_else(|| Local::now().date_naive())
+    }
+    fn part(&self) -> &Part {
+        &self.schedule.parts[self.index]
+    }
+    fn save(&mut self) {
+        if let Err(e) = self.store.save(&self.config) {
+            self.message = format!("Could not save changes: {e}");
+            self.store.log(&self.message)
+        }
+    }
+    fn load(&mut self, s: Schedule, cx: &mut Context<Self>) {
+        self.schedule = s;
+        self.done.clear();
+        self.index = 0;
+        self.page = Page::Timer;
+        self.draft = None;
+        self.reset(cx)
+    }
+    fn reset(&mut self, cx: &mut Context<Self>) {
+        self.timer = stilltime::timer::Timer::new(self.part().seconds);
+        self.wake = None;
+        cx.notify()
+    }
+    fn choose(&mut self, i: usize, cx: &mut Context<Self>) {
+        if i >= self.schedule.parts.len() || i == self.index {
+            return;
+        }
+        if self.timer.started() || self.part().seconds == 0 {
+            self.done.insert(self.part().id.clone());
+        }
+        self.index = i;
+        self.reset(cx)
+    }
+    fn tick(&mut self, cx: &mut Context<Self>) {
+        let now = Instant::now();
+        if self.timer.bell_due(now) && self.part().bell.unwrap_or(self.config.bell) {
+            bell()
+        }
+        self.wake = self.timer.next(now).map(|delay| {
+            cx.spawn(async move |this, cx| {
+                cx.background_executor().timer(delay).await;
+                let _ = this.update(cx, |s, cx| s.tick(cx));
+            })
+        });
+        cx.notify()
+    }
+    fn theme(&self, cx: &mut App) {
+        Theme::change(
+            if self.config.dark {
+                ThemeMode::Dark
+            } else {
+                ThemeMode::Light
+            },
+            None,
+            cx,
+        )
+    }
+    fn new(
+        store: Store,
+        config: Config,
+        message: String,
+        platform: Rc<dyn Platform>,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Self {
+        let (kind, date) = select(Local::now().naive_local(), &config.slots);
+        let schedule = config.library.resolve(kind, date, &config.language);
+        let timer = stilltime::timer::Timer::new(schedule.parts[0].seconds);
+        let weak = cx.weak_entity();
+        cx.observe_displays(move |_, cx| {
+            let _ = weak.update(cx, |s, cx| s.route(cx));
+        })
+        .detach();
+        let main = w.window_handle().window_id();
+        let weak = cx.weak_entity();
+        cx.on_window_closed(move |cx, id| {
+            if id == main {
+                cx.quit();
+                return;
+            }
+            let _ = weak.update(cx, |s, cx| {
+                if s.output.is_some_and(|h| h.window_id() == id) {
+                    s.output = None;
+                    s.config.visible = false;
+                    s.save();
+                    cx.notify()
+                }
+            });
+        })
+        .detach();
+        cx.observe_window_bounds(w, |s, w, cx| {
+            if let WindowBounds::Windowed(b) = w.window_bounds() {
+                s.config.bounds = Some(
+                    [b.origin.x, b.origin.y, b.size.width, b.size.height]
+                        .map(|v| f32::from(v) as i32),
+                );
+                s.resize = Some(cx.spawn(async move |this, cx| {
+                    cx.background_executor()
+                        .timer(Duration::from_millis(500))
+                        .await;
+                    let _ = this.update(cx, |s, _| s.save());
+                }));
+            }
+        })
+        .detach();
+        let weak = cx.weak_entity();
+        cx.defer(move |cx| {
+            let _ = weak.update(cx, |s, cx| s.route(cx));
+        });
+        Self {
+            store,
+            config,
+            schedule,
+            index: 0,
+            done: HashSet::new(),
+            timer,
+            wake: None,
+            page: Page::Timer,
+            fields: vec![],
+            message,
+            output: None,
+            generation: 0,
+            platform,
+            resize: None,
+            draft: None,
+        }
     }
 }
-fn main() {
-    gpui_platform::application().run(|cx| {
+#[cfg(target_os = "macos")]
+fn bell() {
+    #[link(name = "AppKit", kind = "framework")]
+    unsafe extern "C" {
+        fn NSBeep();
+    }
+    // SAFETY: parameterless AppKit function called on the main UI thread.
+    unsafe { NSBeep() }
+}
+#[cfg(windows)]
+fn bell() {
+    #[link(name = "user32")]
+    unsafe extern "system" {
+        fn MessageBeep(kind: u32) -> i32;
+    }
+    // SAFETY: MB_OK uses the system default sound and requires no pointers.
+    unsafe {
+        MessageBeep(0);
+    }
+}
+fn main() -> std::io::Result<()> {
+    let dirs = directories::ProjectDirs::from("org", "StillTime", "StillTime")
+        .ok_or_else(|| std::io::Error::other("No application data directory"))?;
+    let store = Store::open(dirs.data_local_dir().into())?;
+    let (config, message) = store.load()?;
+    let platform = gpui_platform::current_platform(false);
+    Application::with_platform(platform.clone()).run(move |cx| {
+        gpui_component::init(cx);
+        let bounds = display::operator_bounds(config.bounds, cx);
         cx.activate(true);
-        let clock = cx.new(|_| Instant::now());
-        let displays = cx.displays();
-        for d in &displays {
-            eprintln!("{:?} {:?}", d.uuid(), d.bounds());
-        }
-        let selected = std::env::args().nth(1);
-        let external = displays
-            .iter()
-            .find(|d| selected.is_some() && d.uuid().ok().map(|u| u.to_string()) == selected);
-        for i in 0..2 {
-            let mut b = Bounds::centered(None, size(px(360.), px(240.)), cx);
-            b.origin.x += px(if i == 0 { -190. } else { 190. });
-            let target = external.filter(|_| i == 1);
-            let state = clock.clone();
-            cx.open_window(
-                WindowOptions {
-                    focus: i == 0,
-                    display_id: target.map(|d| d.id()),
-                    window_bounds: Some(target.map_or(WindowBounds::Windowed(b), |d| {
-                        WindowBounds::Fullscreen(d.bounds())
-                    })),
-                    ..Default::default()
-                },
-                move |_, cx| {
-                    cx.new(|cx| {
-                        cx.observe(&state, |_, _, cx| cx.notify()).detach();
-                        Screen(state)
-                    })
-                },
-            )
-            .detach_and_log_err(cx);
-        }
-        cx.spawn(async move |cx| {
-            for _ in 0..60 {
-                cx.background_executor().timer(Duration::from_secs(1)).await;
-                eprintln!("tick");
-                clock.update(cx, |_, cx| cx.notify());
-            }
-        })
-        .detach();
-        cx.on_window_closed(|cx, _| {
-            if cx.windows().is_empty() {
-                cx.quit()
-            }
-        })
-        .detach();
+        cx.open_window(
+            WindowOptions {
+                window_bounds: Some(WindowBounds::Windowed(bounds)),
+                window_min_size: Some(size(px(820.), px(580.))),
+                ..Default::default()
+            },
+            move |w, cx| {
+                w.set_window_title("StillTime");
+                let view = cx.new(|cx| Operator::new(store, config, message, platform, w, cx));
+                view.update(cx, |s, cx| s.theme(cx));
+                cx.new(|cx| Root::new(view, w, cx))
+            },
+        )
+        .detach_and_log_err(cx);
     });
+    Ok(())
 }

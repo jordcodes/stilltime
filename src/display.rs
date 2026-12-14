@@ -1,0 +1,160 @@
+use super::*;
+pub fn operator_bounds(saved: Option<[i32; 4]>, cx: &App) -> Bounds<Pixels> {
+    if let Some([x, y, width, height]) = saved {
+        let b = Bounds::new(
+            point(px(x as f32), px(y as f32)),
+            size(px(width as f32), px(height as f32)),
+        );
+        if width >= 820
+            && height >= 580
+            && cx
+                .displays()
+                .iter()
+                .any(|d| d.bounds().contains(&b.origin) && d.bounds().contains(&b.bottom_right()))
+        {
+            return b;
+        }
+    }
+    Bounds::centered(None, size(px(1040.), px(690.)), cx)
+}
+pub struct Speaker {
+    owner: Entity<Operator>,
+    hide: Option<Task<()>>,
+}
+impl Speaker {
+    fn hide_later(&mut self, w: &Window, cx: &mut Context<Self>) {
+        self.hide = Some(cx.spawn_in(w, async move |this, cx| {
+            cx.background_executor().timer(Duration::from_secs(2)).await;
+            let _ = this.update_in(cx, |s, w, cx| {
+                if w.is_window_hovered() {
+                    s.owner.read(cx).platform.hide_cursor_until_mouse_moves()
+                }
+            });
+        }));
+    }
+}
+impl Render for Speaker {
+    fn render(&mut self, w: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let owner = self.owner.read(cx);
+        let [fg, bg, warn, over] = owner.config.colors;
+        let (_, left) = owner.timer.read(Instant::now());
+        let threshold = owner.part().warning.unwrap_or(owner.config.warning);
+        let tint = if left <= 0 {
+            over
+        } else if left <= threshold as i64 {
+            warn
+        } else {
+            fg
+        };
+        let label = if owner.part().seconds == 0 {
+            String::new()
+        } else {
+            digits(left)
+        };
+        let viewport = w.viewport_size();
+        let font = (f32::from(viewport.width) / (label.len().max(5) as f32 * 0.65))
+            .min(f32::from(viewport.height) * 0.73);
+        div()
+            .size_full()
+            .flex()
+            .items_center()
+            .justify_center()
+            .bg(rgb(bg))
+            .text_color(rgb(tint))
+            .font_family(mono())
+            .font_weight(FontWeight::BOLD)
+            .text_size(px(font))
+            .line_height(px(font * 1.18))
+            .child(label)
+            .on_mouse_move(cx.listener(|s, _, w, cx| s.hide_later(w, cx)))
+    }
+}
+pub fn mono() -> &'static str {
+    if cfg!(windows) { "Consolas" } else { "Menlo" }
+}
+impl Operator {
+    pub fn route(&mut self, cx: &mut Context<Self>) {
+        self.generation += 1;
+        let generation = self.generation;
+        if let Some(h) = self.output.take() {
+            let _ = h.update(cx, |_, w, _| w.remove_window());
+        }
+        cx.notify();
+        if !self.config.visible {
+            return;
+        }
+        let selected = self.config.display.clone();
+        let target = selected.as_ref().and_then(|uuid| {
+            let mut matches = cx
+                .displays()
+                .into_iter()
+                .filter(|d| d.uuid().is_ok_and(|u| u.to_string() == *uuid));
+            let first = matches.next()?;
+            matches.next().is_none().then_some(first)
+        });
+        if selected.is_some() && target.is_none() {
+            self.message =
+                "Speaker display unavailable. Reconnect it or choose another display.".into();
+            return;
+        }
+        let id = target.as_ref().map(|d| d.id());
+        let owner = cx.entity();
+        let bounds = WindowBounds::centered(id, size(px(600.), px(320.)), cx);
+        let task = cx.open_window(
+            WindowOptions {
+                focus: false,
+                window_bounds: Some(bounds),
+                display_id: id,
+                ..Default::default()
+            },
+            move |w, cx| {
+                w.set_window_title("StillTime · Speaker");
+                cx.new(|cx| {
+                    cx.observe(&owner, |_, _, cx| cx.notify()).detach();
+                    let mut s = Speaker { owner, hide: None };
+                    s.hide_later(w, cx);
+                    s
+                })
+            },
+        );
+        cx.spawn(async move |this, cx| {
+            let result = task.await;
+            let _ = this.update(cx, |s, cx| {
+                match result {
+                    Ok(h) => {
+                        let placed = h
+                            .update(cx, |_, w, cx| {
+                                if s.generation != generation
+                                    || (id.is_some() && w.display(cx).map(|d| d.id()) != id)
+                                {
+                                    w.remove_window();
+                                    return false;
+                                }
+                                if id.is_some() {
+                                    #[cfg(target_os = "macos")]
+                                    w.toggle_simple_fullscreen();
+                                    #[cfg(windows)]
+                                    w.toggle_fullscreen();
+                                }
+                                true
+                            })
+                            .unwrap_or(false);
+                        if placed {
+                            s.output = Some(h)
+                        } else if s.generation == generation {
+                            s.message =
+                                "Display placement changed. Select the speaker display again."
+                                    .into()
+                        }
+                    }
+                    Err(e) => {
+                        s.message = format!("Could not open speaker window: {e}");
+                        s.store.log(&s.message)
+                    }
+                }
+                cx.notify();
+            });
+        })
+        .detach()
+    }
+}

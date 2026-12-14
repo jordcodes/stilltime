@@ -51,9 +51,9 @@ if (packages.querySelector('.package')) {
     document.querySelector('#cta').textContent = 'Download for Windows';
     const link = packages.querySelector('#windows-x64');
     link.classList.add('recommended');
-    document.querySelector('.intro a').href = link.href;
+    document.querySelector('.intro .button').href = link.href;
   } else if (/^Mac/.test(platform) && navigator.maxTouchPoints < 2) {
-    document.querySelector('#cta').textContent = 'Choose your Mac download';
+    document.querySelector('#cta').textContent = 'Download for Mac';
     packages.querySelector('#windows-x64').before(packages.querySelector('#macos-arm64'), packages.querySelector('#macos-x64'));
   }
 }

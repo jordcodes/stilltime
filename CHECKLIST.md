@@ -23,4 +23,4 @@
 - [ ] Repeat on a physical Windows x64 PC with native MSVC build and extended displays
 - [x] Build a responsive offline website with a timer demonstration and manual Pages workflow
 - [x] Publish the v0.1.0 evaluation release and verify signed-out downloads on Pages
-- [x] Keep optional developer support on the website only
+- [x] Keep optional developer support on the website only, beside the main download and below the packages

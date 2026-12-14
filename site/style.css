@@ -27,6 +27,8 @@ h1,h2{line-height:1.08;letter-spacing:-.04em;text-wrap:balance;font-weight:800}
 h1{font-size:clamp(44px,4.98vw,68px)}
 h1 span{display:block;color:var(--teal)}
 p{color:var(--mute);max-width:62ch;text-wrap:pretty}
+.hero-actions{display:flex;align-items:center;flex-wrap:wrap;gap:6px 22px;padding-right:16px}
+.coffee{display:inline-flex;align-items:center;gap:7px;min-height:44px;font-size:14px;text-decoration:none}
 .intro p{font-size:clamp(17px,1.46vw,20px);max-width:36ch;margin:23px 30px 30px 0}
 .button{width:fit-content;gap:11px;padding:15px 24px;min-height:50px;color:white;background:var(--teal);border-radius:10px;line-height:1.4}
 .button:hover{color:white;background:#04534a;text-decoration:none}
@@ -88,7 +90,8 @@ nav a:not(.navlink){display:none}
 .hero{text-align:center;gap:clamp(82px,22vw,165px);padding:45px 0 25vw}
 .intro p{margin:20px auto 24px}
 h1{font-size:clamp(36px,10vw,58px)}
-.intro .button{margin:auto}
+.hero-actions{justify-content:center;column-gap:16px;padding-right:0}
+.intro .button{padding-inline:16px}
 .scene{width:91%;margin:auto}
 .screen{font-size:20vw}
 .compact img{grid-row:2}

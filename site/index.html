@@ -1,0 +1,75 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>StillTime | Meeting timer for Windows and Mac</title>
+<meta name="description" content="Manage a meeting schedule on your desktop and show a clear countdown on a second screen. Free, offline and built for Windows and macOS.">
+<link rel="icon" href="assets/icon.png">
+<link rel="stylesheet" href="style.css">
+<script defer src="site.js"></script>
+</head>
+<body>
+<a href="#main" class="skip">Skip to content</a>
+<header class="wrap">
+<a class="brand" href="#main"><img src="assets/icon.png" alt="" width="38" height="38">StillTime</a>
+<nav aria-label="Main"><a href="#tour">How it works</a><a href="#setup">Setup</a><a class="navlink" href="#download">Downloads <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12m-5-5 5 5 5-5M4 15v5h16v-5"/></svg></a></nav>
+</header>
+<main id="main">
+<section class="hero wrap">
+<div class="intro">
+<h1>Keep meetings <span>on time.</span></h1>
+<p>Run the schedule from your desktop. Give the speaker a clear countdown on a second screen.</p>
+<a class="button" href="#download"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12m-5-5 5 5 5-5M4 15v5h16v-5"/></svg><span id="cta">Get StillTime</span></a>
+<small>Free for Windows and macOS</small>
+</div>
+<div class="scene">
+<div class="dial" aria-hidden="true"></div>
+<img class="operator" src="assets/operator.webp" alt="StillTime operator window with a two-minute countdown, controls and a practice schedule." width="1840" height="1252">
+<img class="speaker" src="assets/speaker.webp" alt="Speaker window showing the same two minutes on black." width="1200" height="740">
+</div>
+</section>
+<section id="tour">
+<div class="wrap">
+<div class="demo">
+<div>
+<h2>What the speaker sees</h2>
+<p>Only the time. The digits turn amber as the end approaches. After zero, they turn red and count up.</p>
+<p>Try a ten-second example with a five-second warning. You can set your own warning time and colours in the app.</p>
+<div class="actions"><button type="button" id="play" class="button">Start demo</button><button id="reset" type="button">Reset</button></div>
+</div>
+<div class="screen" role="timer" aria-label="Speaker demonstration"><span id="digits">00:10</span></div>
+</div>
+<div class="compact">
+<img src="assets/mini.webp" loading="lazy" alt="Dark compact StillTime window with a countdown and start, reset and navigation controls." width="580" height="484">
+<div><h2>Room for the rest of your meeting</h2>
+<p>Shrink the timer to 260 × 200 and pin it above Zoom or JW Library. Expand the window to see the schedule again.</p>
+<p>Start with a local template, edit the timings or import a JSON schedule or compatible OnlyT XML file. Everything stays on your computer.</p>
+</div>
+</div>
+</div>
+</section>
+<section class="wrap section" id="download">
+<div><h2>Get StillTime</h2><p>Works offline. No account, ads or tracking.</p></div>
+<div id="packages">
+<!-- packages -->
+<p>StillTime is in testing. Public downloads for Windows, Apple Silicon and Intel Macs will appear here after the first release.</p>
+<a href="#setup">Read the setup guide ↓</a>
+<!-- /packages -->
+</div>
+</section>
+<section class="wrap section" id="setup">
+<h2>Getting started</h2>
+<div>
+<details><summary>Which download do I need?</summary><p>Choose Windows x64 for a 64-bit Windows PC with Direct3D 11. On a Mac, open the Apple menu and select About This Mac. Choose Apple Silicon for an Apple M-series chip or Intel for an Intel processor. Your Mac needs Metal support.</p></details>
+<details><summary>How do I open StillTime?</summary><p>Extract the ZIP. On Windows, open StillTime.exe from the extracted folder. On macOS, move StillTime.app to Applications and open it there.</p><p>Evaluation builds are unsigned on Windows and ad hoc signed on Mac. SmartScreen or Gatekeeper may block them. Check the download source and checksum with your computer administrator. Leave system protections enabled.</p></details>
+<details><summary>How do I verify the download?</summary><p>Before extracting, open PowerShell or Terminal in the download folder. On Windows, run <code>Get-FileHash .&#92;stilltime-windows-x64.zip</code>. On Mac, run <code>shasum -a 256 stilltime-macos-arm64.zip</code> or substitute <code>x64</code> for <code>arm64</code> on Intel.</p><p>Compare the entire result with the matching file in the release checksums. If they differ, discard the download.</p></details>
+<details><summary>How do I set up a speaker display?</summary><p>Set your screens to Extend in system settings. Keep StillTime on the operator screen, open Display and select the speaker monitor. With one screen, choose Windowed preview. Rehearse before a meeting and keep a backup timer handy.</p></details>
+<details><summary>Where does my schedule come from?</summary><p>Choose your meeting days and times in Settings. Select Edit to replace the starter assignment with your own schedule. Save it for a single date or as a reusable default. StillTime does not automatically download meeting material.</p></details>
+</div>
+</section>
+</main>
+<footer class="wrap"><div><strong>StillTime</strong><a href="LICENSE.txt">MIT licence</a><!-- source --></div>
+<p>StillTime is an independent, community-developed open-source project. It is not affiliated with, endorsed by, or officially supported by Jehovah's Witnesses or the Watch Tower Bible and Tract Society.</p>
+</footer>
+</body></html>

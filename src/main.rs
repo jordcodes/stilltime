@@ -70,6 +70,7 @@ struct Operator {
     platform: Rc<dyn Platform>,
     resize: Option<Task<()>>,
     draft: Option<ui::Editor>,
+    inline: Option<ui::InlineEdit>,
 }
 impl Operator {
     fn date(&self) -> Date {
@@ -96,6 +97,7 @@ impl Operator {
         self.index = 0;
         self.scroll.scroll_to_item(0);
         self.draft = None;
+        self.inline = None;
         self.set_page(Page::Timer);
         self.reset(cx)
     }
@@ -264,6 +266,7 @@ impl Operator {
             platform,
             resize: None,
             draft: None,
+            inline: None,
         }
     }
 }

@@ -17,9 +17,9 @@ Verify the ZIP against the accompanying SHA-256 checksum from a trusted source. 
 
 1. Open **Settings**, choose theme and optional system bell, then enter your language code, weekday and local start time. Monday is 1. For example, enter `3 19:00` for Wednesday at 7 pm. Use six-digit RGB colours. Press **Apply**. Theme and bell switches take effect immediately. Language is schedule metadata. The interface is in English.
 2. Click the meeting date and choose **Automatic** to re-evaluate the times, or enter a date and select Midweek, Weekend or Custom. On launch the closest upcoming meeting is selected, including meetings started in the last three hours. The starter is a single local five-minute placeholder. No official programme is supplied.
-3. Choose **Edit** and type directly into the list. Enter `5` for five minutes, `5:30` for five minutes and thirty seconds, or `0` for untimed. Tab and Shift+Tab move between fields. The total updates as you type. Use the arrows to reorder, **×** to remove, and **Undo remove** to recover the last removal. **Details** opens section, notes, warning and bell settings. **This session** applies edits temporarily. **Save for date** keeps them for that meeting. **More** contains defaults, template duplication and restore. Saving follows the selected assignment and preserves the countdown. Reset a running or paused timer before removing its assignment or editing its scheduled duration.
+3. Click a title or duration in the schedule to edit it beside the timer. Use **+ Add assignment** at the end of the list for a new part. Type `5` for five minutes, `5:30` for five minutes and thirty seconds, or `0` for untimed. Tab moves between fields. The total updates as you type. Press Enter or **Apply** for this session, **Save for date** to keep the schedule for that meeting, or Escape to cancel. A running or paused assignment keeps its duration until reset.
 4. In system display settings choose **Extend**, with mirroring off. Keep StillTime on the operator monitor. Choose **Display** and select the speaker screen. Match its dimensions and verify the physical output. Screen numbers may differ from OS labels. **Windowed preview** works with one screen. Hide the speaker before changing cables. Visibility and the selected monitor are remembered. If a display goes missing, reconnect or reselect it. Move the operator before targeting its screen.
-5. Select an assignment and press **Start**. Use **Pause**, **Resume**, **± 1 min** or **Set time** as needed. For a one-time duration, type minutes or m:ss and press Enter to apply or Escape to cancel. **Reset** returns to the scheduled duration. The final minute is amber by default. At zero the display turns red and counts up with a plus sign. The bell is off by default. **Next** loads the next item without starting it. Leaving a started or untimed item marks it with a tick. Untimed items blank the speaker digits.
+5. Click the number or check mark beside an assignment to select it, then press **Start**. Use **Pause**, **Resume**, **± 1 min** or **Set time** as needed. For a one-time duration, type minutes or m:ss and press Enter to apply or Escape to cancel. **Reset** returns to the scheduled duration. The final minute is amber by default. At zero the display turns red and counts up with a plus sign. The bell is off by default. **Next** loads the next item without starting it. Leaving a started or untimed item marks it with a tick. Untimed items blank the speaker digits.
 
 ## Make room for Zoom and JW Library
 
@@ -31,11 +31,15 @@ Use the sidebar icon to hide or restore the schedule. Use the pin to keep the op
 
 To try a 14-item sample without touching your settings, launch `StillTime.exe --practice` on Windows or `open -n -a StillTime --args --practice` on macOS. Practice uses a temporary folder. Closing it discards changes. The example is for rehearsal only.
 
+## Manage several assignments
+
+Choose **•••** beside the meeting heading to edit the whole list. Use the arrows to reorder, **×** to remove, and **Undo remove** to recover the last removal. **Details** opens section, notes, warning and bell settings. **More** contains defaults, template duplication and restore.
+
 ## Bring your own schedule
 
 Choose the meeting and **Import JSON or XML**. See [practice JSON](docs/example.json). JSON uses its own kind, language, source and ISO date. A null date denotes a default. Use distinct nonempty IDs, 1–200 items, seconds from 0 to 86400, and optional section, notes, warning seconds and bell boolean. Files are limited to 1 MiB. OnlyT meeting XML reads item name, duration, section, closing and bell into the open meeting date. Count-up, editable and persist flags are ignored. Only import material you have permission to use.
 
-A refresh replaces the cached source for that type and date. Local overrides at that scope stay in force. **Edit → Restore** removes the chosen override after confirmation. Duplicate a copy first to keep both. Dated schedules take priority over defaults. See [source research](docs/decisions.md).
+A refresh replaces the cached source for that type and date. Local overrides at that scope stay in force. **••• → More → Restore** removes the chosen override after confirmation. Duplicate a copy first to keep both. Dated schedules take priority over defaults. See [source research](docs/decisions.md).
 
 **Settings → Open data folder** locates stilltime.json, session.lock and local diagnostics. Close StillTime before backing up or replacing files. Invalid settings are preserved as recovered files. A second process using the same folder exits. Timer progress intentionally starts fresh after restart.
 

@@ -437,7 +437,7 @@ impl TextField {
         }
     }
 
-    pub fn duration(initial: String, w: &mut Window, cx: &mut Context<Self>) -> Self {
+    pub fn replaceable(initial: String, w: &mut Window, cx: &mut Context<Self>) -> Self {
         Self {
             select_on_focus: true,
             ..Self::new(initial, w, cx)

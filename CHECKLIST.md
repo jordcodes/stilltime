@@ -27,3 +27,4 @@
 - [x] Check download and support buttons at six viewport widths and version published CSS and JavaScript
 - [x] Edit assignments and durations inline with live totals, keyboard navigation, undo removal and stable selection. Verified in macOS practice mode down to 260 × 200 after resizing, plus a two-window countdown rehearsal and 22 automated tests.
 - [ ] Repeat the inline editing and one-time duration checks on Windows, including high DPI and keyboard navigation.
+- [x] Edit a title or time beside the countdown, with separate assignment selection and an Add action. Verified live edits in macOS and Windows 11 ARM VMPal practice windows (x64 emulation), Windows Tab, Enter, Escape and numbered selection, macOS dual-window rehearsal and 23 automated tests. Physical Windows checks remain open.

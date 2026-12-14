@@ -4,9 +4,9 @@ use std::time::Instant;
 use stilltime::provider::{LocalFile, ScheduleProvider, duration};
 mod editor;
 mod forms;
-pub(crate) use editor::Editor;
+pub(crate) use editor::{Editor, InlineEdit};
 pub(crate) mod widgets;
-use widgets::{Button, Palette, TextField, ThemeGlobal, icon};
+use widgets::{Button, Palette, TextField, ThemeGlobal};
 
 pub struct CountdownView {
     owner: WeakEntity<Operator>,
@@ -595,71 +595,103 @@ impl Operator {
         rail_width: f32,
         cx: &Context<Self>,
     ) -> Div {
-        let total = self.schedule.total_seconds();
-        let tabular = display::tabular();
-        let list = col()
+        let total = self.sidebar_total(cx);
+        let mut list = col()
             .id("parts")
             .flex_1()
+            .min_h_0()
             .overflow_y_scroll()
             .track_scroll(&self.scroll)
-            .gap_1()
-            .children(self.schedule.parts.iter().enumerate().map(|(i, part)| {
-                let current = i == self.index;
-                let duration_label = time(part.seconds);
-                let row_accent = if current { p.accent } else { p.muted };
+            .gap_1();
+        for (i, part) in self.schedule.parts.iter().enumerate() {
+            if let Some(edit) = &self.inline
+                && edit.index == i
+            {
+                list = list.child(self.inline_row(edit, cx));
+                continue;
+            }
+            let current = i == self.index;
+            let accent = if current { p.accent } else { p.muted };
+            let locked = current && self.timer.started();
+            let number = Button::new(("select-part", i), p)
+                .selected(current)
+                .square(px(32.))
+                .tooltip("Select assignment")
+                .on_click(cx.listener(move |s, _, _, cx| s.choose(i, cx)));
+            let number = if !current && self.done.contains(&part.id) {
+                number.icon("icons/check.svg")
+            } else {
+                number.label(format!("{:02}", i + 1)).compact_text()
+            };
+            let title = div()
+                .id(("edit-title", i))
+                .role(Role::Button)
+                .aria_label(format!("Edit title of {}", part.title))
+                .min_w_0()
+                .truncate()
+                .cursor(CursorStyle::IBeam)
+                .hover(move |d| d.underline())
+                .font_weight(if current {
+                    FontWeight::SEMIBOLD
+                } else {
+                    FontWeight::MEDIUM
+                })
+                .on_click(cx.listener(move |s, _, w, cx| s.edit_in_place(i, false, w, cx)))
+                .child(part.title.clone());
+            let duration = div()
+                .id(("edit-time", i))
+                .text_color(rgb(accent))
+                .font_features(display::tabular())
+                .flex_shrink_0()
+                .when(!locked, |d| {
+                    d.role(Role::Button)
+                        .aria_label(format!("Edit duration of {}", part.title))
+                        .cursor(CursorStyle::IBeam)
+                        .hover(|d| d.underline())
+                        .on_click(cx.listener(move |s, _, w, cx| s.edit_in_place(i, true, w, cx)))
+                })
+                .child(time(part.seconds));
+            list = list.child(
                 row()
-                    .id(("assignment", i))
-                    .role(Role::Button)
-                    .aria_label(format!("{} {duration_label}", part.title))
+                    .gap_1()
+                    .px_1()
+                    .py_1()
                     .rounded_md()
-                    .when(layout == Layout::Full, |d| d.p_3())
-                    .when(layout != Layout::Full, |d| d.p_2().text_sm().gap_1())
                     .flex_shrink_0()
-                    .cursor_pointer()
-                    .when(!current, |d| d.hover(move |d| d.bg(rgb(p.line))))
+                    .when(layout != Layout::Full, |d| d.text_sm())
                     .when(current, |d| d.bg(rgb(p.selected)).text_color(rgb(p.accent)))
-                    .on_click(cx.listener(move |s, _, _, cx| s.choose(i, cx)))
-                    .child(div().text_sm().text_color(rgb(row_accent)).w_5().child(
-                        if self.done.contains(&part.id) && !current {
-                            icon("icons/check.svg")
-                                .text_color(rgb(row_accent))
-                                .into_any_element()
-                        } else {
-                            div().child(format!("{:02}", i + 1)).into_any_element()
+                    .child(number)
+                    .child(col().gap_0().flex_1().min_w_0().child(title).when(
+                        layout == Layout::Full && !part.section.is_empty(),
+                        |d| {
+                            d.child(
+                                div()
+                                    .text_sm()
+                                    .truncate()
+                                    .text_color(rgb(p.muted))
+                                    .child(part.section.clone()),
+                            )
                         },
                     ))
-                    .child(
-                        col()
-                            .gap_0()
-                            .min_w_0()
-                            .flex_1()
-                            .child(
-                                div()
-                                    .truncate()
-                                    .font_weight(if current {
-                                        FontWeight::SEMIBOLD
-                                    } else {
-                                        FontWeight::MEDIUM
-                                    })
-                                    .child(part.title.clone()),
-                            )
-                            .when(layout == Layout::Full && !part.section.is_empty(), |d| {
-                                d.child(
-                                    div()
-                                        .text_sm()
-                                        .truncate()
-                                        .text_color(rgb(p.muted))
-                                        .child(part.section.clone()),
-                                )
-                            }),
-                    )
-                    .child(
-                        div()
-                            .text_color(rgb(row_accent))
-                            .font_features(tabular.clone())
-                            .child(duration_label),
-                    )
-            }));
+                    .child(duration.mr_1()),
+            );
+        }
+        if let Some(edit) = &self.inline
+            && edit.index == self.schedule.parts.len()
+        {
+            list = list.child(self.inline_row(edit, cx));
+        }
+        if self.inline.is_none() {
+            list = list.child(
+                row().flex_shrink_0().child(
+                    self.btn(cx, "+ Add assignment", |s, w, cx| {
+                        s.edit_in_place(s.schedule.parts.len(), false, w, cx)
+                    })
+                    .ghost()
+                    .disabled(self.schedule.parts.len() >= stilltime::schedule::MAX_PARTS),
+                ),
+            );
+        }
         let schedule = col()
             .bg(rgb(p.bg))
             .gap_2()
@@ -681,12 +713,13 @@ impl Operator {
                                 .text_size(px(16.)),
                         )
                         .child(
-                            self.btn(cx, "Edit", |s, w, cx| {
+                            self.btn(cx, "•••", |s, w, cx| {
                                 s.begin_edit(w, cx);
                                 s.go(Page::Editor, w, cx)
                             })
                             .ghost()
-                            .icon("icons/pencil.svg"),
+                            .tooltip("Manage schedule, reorder and save templates")
+                            .disabled(self.inline.is_some()),
                         ),
                 )
                 .child(
@@ -706,7 +739,7 @@ impl Operator {
                         .text_color(rgb(p.muted))
                         .font_weight(FontWeight::MEDIUM)
                         .child("Total timed")
-                        .child(digits(total.into())),
+                        .child(total),
                 )
         }
     }
@@ -860,7 +893,8 @@ impl Render for Operator {
                         |s, w, cx| s.go(Page::Meetings, w, cx),
                     )
                     .ghost()
-                    .icon("icons/calendar.svg"),
+                    .icon("icons/calendar.svg")
+                    .disabled(self.inline.is_some()),
                 )
                 .child(div().flex_1())
                 .child(self.schedule_button(cx))

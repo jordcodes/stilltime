@@ -60,7 +60,7 @@ impl Operator {
             .map(|value| {
                 cx.new(|cx| {
                     if page == Page::Duration {
-                        TextField::duration(value, w, cx)
+                        TextField::replaceable(value, w, cx)
                     } else {
                         TextField::new(value, w, cx)
                     }

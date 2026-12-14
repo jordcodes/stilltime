@@ -35,8 +35,8 @@ pub(super) fn parse_time(value: &str) -> Result<u32, String> {
 
 impl EditRow {
     fn new(part: Part, w: &mut Window, cx: &mut Context<Operator>) -> Self {
-        let title = cx.new(|cx| TextField::new(part.title.clone(), w, cx));
-        let time = cx.new(|cx| TextField::duration(digits(part.seconds.into()), w, cx));
+        let title = cx.new(|cx| TextField::replaceable(part.title.clone(), w, cx));
+        let time = cx.new(|cx| TextField::replaceable(digits(part.seconds.into()), w, cx));
         cx.observe(&time, |_, _, cx| cx.notify()).detach();
         Self { part, title, time }
     }
@@ -125,6 +125,23 @@ impl Operator {
                 }
             }
         }
+        if matches!(scope, SaveScope::Template) {
+            let name = editor.name.read(cx).value().trim();
+            if name.is_empty() || name.len() > MAX_SHORT_TEXT {
+                self.message = "Enter a short template name.".into();
+                return;
+            }
+            draft = draft.duplicate_with_source(name.into());
+        }
+        self.apply_schedule(draft, scope, cx);
+    }
+
+    fn apply_schedule(
+        &mut self,
+        mut draft: crate::Schedule,
+        scope: SaveScope,
+        cx: &mut Context<Self>,
+    ) {
         let (index, reset) =
             match selection_after_edit(self.part(), self.index, &draft.parts, self.timer.started())
             {
@@ -134,14 +151,6 @@ impl Operator {
                     return;
                 }
             };
-        if matches!(scope, SaveScope::Template) {
-            let name = editor.name.read(cx).value().trim();
-            if name.is_empty() || name.len() > MAX_SHORT_TEXT {
-                self.message = "Enter a short template name.".into();
-                return;
-            }
-            draft = draft.duplicate_with_source(name.into());
-        }
         if let Err(e) = draft.validate() {
             self.message = e;
             return;
@@ -165,8 +174,11 @@ impl Operator {
         }
         self.index = index;
         self.schedule = draft;
-        self.scroll.scroll_to_item(self.index);
+        // Keep the edited row in view for consecutive sidebar edits.
+        self.scroll
+            .scroll_to_item(self.inline.as_ref().map_or(self.index, |e| e.index));
         self.draft = None;
+        self.inline = None;
         self.set_page(Page::Timer);
         if reset {
             self.reset(cx)
@@ -417,9 +429,181 @@ impl Operator {
     }
 }
 
+fn update_assignment(parts: &mut Vec<Part>, index: usize, part: Part) -> Result<(), &'static str> {
+    let len = parts.len();
+    match parts.get_mut(index) {
+        Some(old) if old.id == part.id => *old = part,
+        None if index == len && index < MAX_PARTS => parts.push(part),
+        _ => return Err("The schedule changed. Cancel and reopen this row."),
+    }
+    Ok(())
+}
+
+pub(crate) struct InlineEdit {
+    pub(super) index: usize,
+    row: EditRow,
+}
+
+impl Operator {
+    pub(super) fn edit_in_place(
+        &mut self,
+        index: usize,
+        focus_time: bool,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if let Some(edit) = &self.inline {
+            self.message = "Apply or cancel the open row first.".into();
+            self.scroll.scroll_to_item(edit.index);
+            cx.notify();
+            return;
+        }
+        let part = match self.schedule.parts.get(index) {
+            Some(part) => part.clone(),
+            None if index == self.schedule.parts.len() && index < MAX_PARTS => Part::new("", 300),
+            _ => return,
+        };
+        self.message.clear();
+        let row = EditRow::new(part, w, cx);
+        let field = if focus_time { &row.time } else { &row.title };
+        w.focus(&field.focus_handle(cx), cx);
+        self.inline = Some(InlineEdit { index, row });
+        self.scroll.scroll_to_item(index);
+        cx.notify();
+    }
+
+    fn finish_inline(&mut self, scope: SaveScope, cx: &mut Context<Self>) {
+        let Some(edit) = &self.inline else { return };
+        let part = match edit.row.read(cx) {
+            Ok(part) => part,
+            Err(e) => {
+                self.message = e;
+                return;
+            }
+        };
+        let mut draft = self.schedule.clone();
+        if let Err(e) = update_assignment(&mut draft.parts, edit.index, part) {
+            self.message = e.into();
+            return;
+        }
+        self.apply_schedule(draft, scope, cx);
+    }
+
+    fn cancel_inline(&mut self) {
+        self.inline = None;
+        self.message.clear();
+    }
+
+    pub(super) fn sidebar_total(&self, cx: &App) -> String {
+        let mut total = self.schedule.total_seconds();
+        if let Some(edit) = &self.inline {
+            let Ok(seconds) = edit.row.seconds(cx) else {
+                return "Check time".into();
+            };
+            total += seconds;
+            if let Some(old) = self.schedule.parts.get(edit.index) {
+                total -= old.seconds;
+            }
+        }
+        digits(total.into())
+    }
+
+    pub(super) fn inline_row(&self, edit: &InlineEdit, cx: &Context<Self>) -> Div {
+        let p = self.palette();
+        let locked = edit.index == self.index && self.timer.started();
+        let adding = edit.index == self.schedule.parts.len();
+        col()
+            .flex_shrink_0()
+            .gap_1()
+            .p_2()
+            .rounded_md()
+            .bg(rgb(p.surface))
+            .border_1()
+            .border_color(rgb(p.accent))
+            .on_key_down(cx.listener(|s, event: &KeyDownEvent, _, cx| {
+                match event.keystroke.key.as_str() {
+                    "enter" if !event.is_held => s.finish_inline(SaveScope::Session, cx),
+                    "escape" => s.cancel_inline(),
+                    _ => return,
+                }
+                cx.stop_propagation();
+                cx.notify();
+            }))
+            .child(
+                row()
+                    .justify_between()
+                    .text_sm()
+                    .text_color(rgb(p.accent))
+                    .child(if adding {
+                        "New assignment".into()
+                    } else {
+                        format!("Assignment {:02}", edit.index + 1)
+                    })
+                    .child(
+                        self.btn(cx, "Cancel", |s, _, _| s.cancel_inline())
+                            .ghost()
+                            .h(px(26.))
+                            .compact_text(),
+                    ),
+            )
+            .child(edit.row.title.clone())
+            .child(
+                row()
+                    .justify_between()
+                    .text_sm()
+                    .text_color(rgb(p.muted))
+                    .child(if locked {
+                        "Timer in use"
+                    } else {
+                        "Min or m:ss"
+                    })
+                    .child(
+                        div()
+                            .w(px(92.))
+                            .when(!locked, |d| d.child(edit.row.time.clone()))
+                            .when(locked, |d| d.child(time(edit.row.part.seconds))),
+                    ),
+            )
+            .child(
+                row()
+                    .gap_1()
+                    .flex_wrap()
+                    .child(
+                        self.btn(cx, "Apply", |s, _, cx| {
+                            s.finish_inline(SaveScope::Session, cx)
+                        })
+                        .primary()
+                        .compact_text()
+                        .h(px(32.))
+                        .tooltip("Use for this session · Enter"),
+                    )
+                    .child(
+                        self.btn(cx, "Save for date", |s, _, cx| {
+                            s.finish_inline(SaveScope::Date, cx)
+                        })
+                        .compact_text()
+                        .h(px(32.)),
+                    ),
+            )
+    }
+}
+
 #[cfg(test)]
 mod tests {
-    use super::{Part, duration, parse_time, selection_after_edit};
+    use super::{Part, duration, parse_time, selection_after_edit, update_assignment};
+    #[test]
+    fn sidebar_replaces_or_appends_without_overwriting_another_assignment() {
+        let mut parts = vec![Part::new("Talk", 60)];
+        let mut edit = parts[0].clone();
+        edit.seconds = 120;
+        update_assignment(&mut parts, 0, edit.clone()).unwrap();
+        assert_eq!(parts[0], edit);
+        let other = Part::new("Song", 0);
+        assert!(update_assignment(&mut parts, 0, other.clone()).is_err());
+        assert!(update_assignment(&mut parts, 2, other.clone()).is_err());
+        update_assignment(&mut parts, 1, other.clone()).unwrap();
+        assert_eq!(parts, [edit, other]);
+    }
     #[test]
     fn edits_follow_the_current_assignment_and_protect_started_timers() {
         let current = Part::new("Talk", 300);

@@ -35,6 +35,9 @@ class SiteTest(unittest.TestCase):
         self.assertFalse((self.page.parent / "downloads").exists())
         self.assertEqual(self.page.read_text().count("releases/download/v0.1.0/"), 4)
         self.assertNotIn("Public downloads for", self.page.read_text())
+        for asset in ("style.css", "site.js"):
+            version = hashlib.sha256((self.root / "site" / asset).read_bytes()).hexdigest()[:12]
+            self.assertIn(f'"{asset}?v={version}"', self.page.read_text())
 
     def test_bad_packages_stop_build(self):
         path = self.root / "stilltime-windows-x64.zip"

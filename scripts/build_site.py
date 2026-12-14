@@ -47,6 +47,10 @@ def build(directory, tag, repository=None):
     before, after = html.split("<!-- packages -->")
     html = before + "\n".join(links) + after.split("<!-- /packages -->")[1]
     if repository:
+        # Refresh cached styles and platform labels whenever their content changes.
+        for asset in ("style.css", "site.js"):
+            version = hashlib.sha256((source / asset).read_bytes()).hexdigest()[:12]
+            html = html.replace(f'"{asset}"', f'"{asset}?v={version}"')
         html = html.replace("<!-- source -->", f'<a href="https://github.com/{repository}">Source on GitHub</a>')
     if output.exists():
         shutil.rmtree(output)

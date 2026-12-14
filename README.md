@@ -1,0 +1,45 @@
+# StillTime
+
+A native, offline meeting timer for a volunteer operating media and Zoom on the same computer. The operator manages assignments while a separate screen shows only time. No account, network requests, software updater or background service.
+
+StillTime is an independent, community-developed open-source project. It is not affiliated with, endorsed by, or officially supported by Jehovah's Witnesses or the Watch Tower Bible and Tract Society.
+
+**Evaluation build.** Apple Silicon has been exercised locally. Intel macOS has been cross-compiled. Windows x64 has passed cross-target type checking only. Validate your displays before relying on it during a meeting. Keep a backup timer.
+
+## Installation
+
+Verify the ZIP against the accompanying SHA-256 checksum from a trusted source. On Windows use `Get-FileHash .\stilltime-windows-x64.zip` in PowerShell. On macOS use `shasum -a 256 stilltime-macos-arm64.zip`, substituting x64 on Intel.
+
+- **Windows**. Extract the portable ZIP to a writable user folder and open StillTime.exe. Target a current 64-bit Windows PC with Direct3D 11 and up-to-date graphics drivers. The package requests static MSVC runtime linking. Confirm dependencies on a clean machine. No developer tools or administrator privileges should be needed. Unsigned builds may trigger SmartScreen or be blocked by local policy. Verify provenance with the computer administrator.
+- **macOS**. Extract the arm64 or x64 ZIP and move StillTime.app to Applications. A Metal-capable Mac is required. The local signature is ad hoc. There is no Developer ID or Apple notarisation, so Gatekeeper may block downloads. Use a trusted local build or an approved signed distribution. Do not disable system protections.
+
+## Set up before the meeting
+
+1. Open **Settings**, choose theme and optional system bell, then enter your language code, weekday and local start time. Monday is 1. For example, enter `3 19:00` for Wednesday at 7 pm. Use six-digit RGB colours. Press **Apply**. Theme and bell switches take effect immediately. Language is schedule metadata. The interface is in English.
+2. Click the meeting date and choose **Automatic** to re-evaluate the times, or enter a date and select Midweek, Weekend or Custom. On launch the closest upcoming meeting is selected, including meetings started in the last three hours. The starter is a single local five-minute placeholder. No official programme is supplied.
+3. Choose **Edit**. Add or change assignments, use the arrows to reorder them, and enter 00:00 for untimed items. Add local needs or visit items as ordinary assignments. **Apply** returns to the draft. **This session** loads the draft until another schedule is loaded or the app closes. **Save for date** persists a local exception. **Save as default** applies to dates without their own schedule. **Duplicate as template** creates a named custom copy available from the meeting selector. Saving or switching schedules resets the timer.
+4. In system display settings choose **Extend**, with mirroring off. Keep StillTime on the operator monitor. Choose **Display** and select the speaker screen. Match its dimensions and verify the physical output. Screen numbers may differ from OS labels. **Windowed preview** works with one screen. Hide the speaker before changing cables. Visibility and the selected monitor are remembered. If a display goes missing, reconnect or reselect it. Move the operator before targeting its screen.
+5. Select an assignment and press **Start**. Use **Pause**, **Resume**, **± 1 min** or **Set time** as needed. **Reset** returns to the scheduled duration. The final minute is amber by default. At zero the display turns red and counts up with a plus sign. The bell is off by default. **Next** loads the next item without starting it. Leaving a started or untimed item marks it with a tick. Untimed items blank the speaker digits.
+
+## Bring your own schedule
+
+Choose the meeting and **Import JSON or XML**. See [practice JSON](docs/example.json). JSON uses its own kind, language, source and ISO date. A null date denotes a default. Use distinct nonempty IDs, 1–200 items, seconds from 0 to 86400, and optional section, notes, warning seconds and bell boolean. Files are limited to 1 MiB. OnlyT meeting XML reads item name, duration, section, closing and bell into the open meeting date. Count-up, editable and persist flags are ignored. Only import material you have permission to use.
+
+A refresh replaces the cached source for that type and date. Local overrides at that scope stay in force. **Edit → Restore** removes the chosen override after confirmation. Duplicate a copy first to keep both. Dated schedules take priority over defaults. See [source research](docs/decisions.md).
+
+**Settings → Open data folder** locates stilltime.json, session.lock and local diagnostics. Close StillTime before backing up or replacing files. Invalid settings are preserved as recovered files. A second process using the same folder exits. Timer progress intentionally starts fresh after restart.
+
+## Build from source
+
+Install rustup with Rust 1.100.1 and the native toolchain. Use Xcode command-line tools on macOS. On Windows use the x64 MSVC environment with Visual Studio C++ Build Tools and Windows SDK including fxc.exe. From the repository root run the following.
+
+```sh
+rustup toolchain install 1.100.1 --profile minimal --component rustfmt,clippy
+cargo run --release --locked
+cargo test --locked
+cargo install cargo-bundle-licenses --version 5.0.0 --locked
+```
+
+For Windows run `cargo build --release --locked` for target/release/stilltime.exe or `.\scripts\windows.ps1` in PowerShell for the portable ZIP. On macOS run `./scripts/macos.sh`. Packages and hashes appear under dist. Build on each native architecture for distribution. CI runs the same checks and packages. Pushing a matching version tag invokes publication. Review licences, signing and physical test results first.
+
+[Architecture](docs/architecture.md) · [Rehearsal](docs/testing.md) · [Performance](docs/performance.md) · [Contributing](CONTRIBUTING.md) · [MIT licence](LICENSE)

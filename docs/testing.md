@@ -1,0 +1,24 @@
+# Rehearsal checklist
+
+Use a non-live session, an independent stopwatch and a backup timer. Record commit, OS, driver, displays, adapter, scaling, power mode and each result. Stop if media is disrupted. Never share private schedules or meeting recordings.
+
+## Operator checks on each platform
+
+- [ ] Start with networking disconnected, using a standard user account without development tools. Confirm one process, no console on Windows and no prompts for network access. Try launching twice.
+- [ ] Set meeting slots, reopen, verify the selected local date. Import example.json. Verify an untimed item blanks output. Edit a title, reorder, add local needs and a visit item. Save for date, import again, confirm local edits survive and restore the source. Try an invalid file.
+- [ ] Start 20 seconds. Compare both windows and stopwatch. Pause for five seconds, resume, add and subtract a minute. Verify amber threshold, zero and red count-up. Try the bell once before the meeting with audio routed safely. Test silent mode.
+- [ ] Exercise dark/light, keyboard navigation, screen readers, long titles and large fonts. Check settings and editor at the smallest usable window size. Check input focus after moving between forms.
+- [ ] Restart with speaker visible, then hidden. Verify saved geometry and schedule. Force-terminate a test instance after a save and reopen. Expect an intact old or new file and idle timer. Back up test data, corrupt JSON and confirm recovery and diagnostic log.
+- [ ] Sleep and resume during a test countdown. Compare elapsed time. Record any difference and reset before use.
+
+## Physical display matrix
+
+- [ ] Windows x64, including older Intel integrated graphics. Extract ZIP on a clean PC. Check missing runtime DLLs, Direct3D startup, taskbar coverage and 100%, 125%, 150% and mixed DPI.
+- [ ] Apple Silicon and Intel Macs. Verify separate Spaces, Dock and menu bar coverage, Retina and non-Retina combinations, and return from fullscreen.
+- [ ] Use three extended displays. Keep Zoom on one, media on another and route the timer only to the speaker screen. Check HDMI, DisplayPort and a USB display adapter where available. Try monitors above and left of primary. Verify cursor hiding and no loss of operator input focus.
+- [ ] Launch with the saved screen absent. Never accept fullscreen on the operator. Disconnect and reconnect during countdown. Check for a transient OS move, wrong monitor, frozen display or duplicate. Reorder monitors and retry 10 times. Verify manual recovery via Hide speaker and Display.
+- [ ] Run a full rehearsal with Zoom camera and screen sharing, then 1080p media playback, then both together. Check audio dropouts, dropped frames, CPU, GPU and timing against a stopwatch. Test the backup procedure.
+
+## Locally observed
+
+Apple Silicon, one built-in panel. Edited and saved an extra practice assignment, saw it after restart, and used Start, Pause and Next. Found a reentrant close panic and stalled frame delivery, then fixed both. The release-mode rehearsal subsequently observed matching operator and speaker readings through zero and overtime and successfully closed and reopened output. The Intel binary opened under Rosetta. These observations do not mark the physical matrix complete.

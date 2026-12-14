@@ -7,15 +7,19 @@ mod smoke;
 mod ui;
 use chrono::{Local, NaiveDate};
 use gpui::{prelude::*, *};
-use gpui_component::{Root, Theme, ThemeMode, input::InputState};
+use gpui_component::{Root, input::InputState};
 use std::{
     collections::HashSet,
     rc::Rc,
     time::{Duration, Instant},
 };
-use stilltime::{schedule::*, store::*, timer::*};
+use stilltime::{
+    schedule::{Kind, Part, Schedule, id, select},
+    store::{Config, Store},
+    timer::{Phase, Timer as Clock, Tone, digits, tone},
+};
 
-#[derive(PartialEq, Clone, Copy)]
+#[derive(PartialEq, Eq, Clone, Copy)]
 enum Page {
     Timer,
     Meetings,
@@ -26,6 +30,21 @@ enum Page {
     Duration,
     Restore,
 }
+impl Page {
+    const fn scroll_key(self) -> usize {
+        match self {
+            Self::Timer => 0,
+            Self::Meetings => 1,
+            Self::Display => 2,
+            Self::Settings => 3,
+            Self::Editor => 4,
+            Self::Part(_) => 5,
+            Self::Duration => 6,
+            Self::Restore => 7,
+        }
+    }
+}
+
 struct Operator {
     store: Store,
     config: Config,
@@ -35,7 +54,8 @@ struct Operator {
     pinned: bool,
     collapsed: bool,
     done: HashSet<String>,
-    timer: stilltime::timer::Timer,
+    timer: Clock,
+    last_tick: Option<(Phase, i64)>,
     wake: Option<Task<()>>,
     page: Page,
     fields: Vec<Entity<InputState>>,
@@ -56,6 +76,12 @@ impl Operator {
     fn part(&self) -> &Part {
         &self.schedule.parts[self.index]
     }
+    fn set_page(&mut self, page: Page) {
+        if matches!(page, Page::Timer | Page::Display | Page::Restore) {
+            self.fields.clear();
+        }
+        self.page = page;
+    }
     fn save(&mut self) {
         if let Err(e) = self.store.save(&self.config) {
             self.message = format!("Could not save changes: {e}");
@@ -67,12 +93,13 @@ impl Operator {
         self.done.clear();
         self.index = 0;
         self.scroll.scroll_to_item(0);
-        self.page = Page::Timer;
         self.draft = None;
+        self.set_page(Page::Timer);
         self.reset(cx)
     }
     fn reset(&mut self, cx: &mut Context<Self>) {
-        self.timer = stilltime::timer::Timer::new(self.part().seconds);
+        self.timer = Clock::new(self.part().seconds);
+        self.last_tick = None;
         self.wake = None;
         cx.notify()
     }
@@ -87,18 +114,25 @@ impl Operator {
         self.scroll.scroll_to_item(i);
         self.reset(cx)
     }
-    fn tick(&mut self, cx: &mut Context<Self>) {
+    fn sync_timer(&mut self, force_notify: bool, cx: &mut Context<Self>) {
         let now = Instant::now();
+        let reading = self.timer.read(now);
         if self.timer.bell_due(now) && self.part().bell.unwrap_or(self.config.bell) {
             bell()
         }
         self.wake = self.timer.next(now).map(|delay| {
             cx.spawn(async move |this, cx| {
                 cx.background_executor().timer(delay).await;
-                let _ = this.update(cx, |s, cx| s.tick(cx));
+                let _ = this.update(cx, |s, cx| s.sync_timer(false, cx));
             })
         });
-        cx.notify()
+        if force_notify || self.last_tick != Some(reading) {
+            self.last_tick = Some(reading);
+            cx.notify();
+        }
+    }
+    fn tick(&mut self, cx: &mut Context<Self>) {
+        self.sync_timer(true, cx)
     }
     fn new(
         store: Store,
@@ -110,81 +144,89 @@ impl Operator {
     ) -> Self {
         let (kind, date) = select(Local::now().naive_local(), &config.slots);
         let schedule = config.library.resolve(kind, date, &config.language);
-        let timer = stilltime::timer::Timer::new(schedule.parts[0].seconds);
+        let timer = Clock::new(schedule.parts[0].seconds);
         let weak = cx.weak_entity();
-        cx.observe_displays(move |_, cx| {
+        {
             let weak = weak.clone();
-            cx.defer(move |cx| {
-                let _ = weak.update(cx, |s, cx| s.route(cx));
-            });
-        })
-        .detach();
+            cx.observe_displays(move |_, cx| {
+                let weak = weak.clone();
+                cx.defer(move |cx| {
+                    let _ = weak.update(cx, |s, cx| s.sync_output_for_display_change(cx));
+                });
+            })
+            .detach();
+        }
         // A macOS display link can stop delivering frames even while the timer
-        // advances. Present on state changes only, after GPUI releases the model.
+        // advances. Present the operator window on state changes only, after GPUI
+        // releases the model (Speaker invalidates itself only when its reading changes).
         #[cfg(target_os = "macos")]
-        cx.observe_self(|_, cx| {
-            cx.defer(|cx| {
-                for handle in cx.windows() {
-                    let _ = handle.update(cx, |_, window, _| {
+        {
+            let main_handle = w.window_handle();
+            cx.observe_self(move |_, cx| {
+                cx.defer(move |cx| {
+                    let _ = main_handle.update(cx, |_, window, _| {
                         window.refresh();
                         display::invalidate(window);
                     });
-                }
-            });
-        })
-        .detach();
-        let main = w.window_handle().window_id();
-        let weak = cx.weak_entity();
-        cx.on_window_closed(move |cx, id| {
-            if id == main {
-                cx.quit();
-                return;
-            }
-            let weak = weak.clone();
-            cx.defer(move |cx| {
-                let _ = weak.update(cx, |s, cx| {
-                    if s.output.is_some_and(|h| h.window_id() == id) {
-                        s.output = None;
-                        s.config.visible = false;
-                        s.save();
-                        cx.notify()
-                    }
                 });
-            });
-        })
-        .detach();
+            })
+            .detach();
+        }
+        let main = w.window_handle().window_id();
+        {
+            let weak = weak.clone();
+            cx.on_window_closed(move |cx, id| {
+                if id == main {
+                    cx.quit();
+                    return;
+                }
+                let weak = weak.clone();
+                cx.defer(move |cx| {
+                    let _ = weak.update(cx, |s, cx| {
+                        if s.output.is_some_and(|h| h.window_id() == id) {
+                            s.output = None;
+                            s.config.visible = false;
+                            s.save();
+                            cx.notify()
+                        }
+                    });
+                });
+            })
+            .detach();
+        }
         cx.observe_window_display(w, |s, w, cx| {
             s.operator_display = w.display(cx).map(|d| d.id());
-            if s.config.visible && s.config.display.is_some() {
-                s.route(cx)
-            }
+            s.sync_output_for_operator_move(cx);
         })
         .detach();
         cx.observe_window_bounds(w, |s, w, cx| {
             if let WindowBounds::Windowed(b) = w.window_bounds() {
-                s.config.operator_monitor = w
+                let monitor = w
                     .display(cx)
                     .and_then(|d| d.uuid().ok())
                     .map(|id| id.to_string());
-                s.config.bounds = Some(
+                let bounds = Some(
                     [
                         b.origin.x,
                         b.origin.y,
                         w.viewport_size().width,
                         w.viewport_size().height,
                     ]
-                    .map(|v| f32::from(v) as i32),
+                    .map(|v| f32::from(v).round() as i32),
                 );
-                s.resize = Some(cx.spawn(async move |this, cx| {
-                    cx.background_executor()
-                        .timer(Duration::from_millis(500))
-                        .await;
-                    let _ = this.update(cx, |s, _| s.save());
-                }));
+                if s.config.operator_monitor != monitor || s.config.bounds != bounds {
+                    s.config.operator_monitor = monitor;
+                    s.config.bounds = bounds;
+                    s.resize = Some(cx.spawn(async move |this, cx| {
+                        cx.background_executor()
+                            .timer(Duration::from_millis(500))
+                            .await;
+                        let _ = this.update(cx, |s, _| s.save());
+                    }));
+                }
             }
         })
         .detach();
-        let weak = cx.weak_entity();
         cx.defer(move |cx| {
             let _ = weak.update(cx, |s, cx| s.route(cx));
         });
@@ -198,6 +240,7 @@ impl Operator {
             collapsed: false,
             done: HashSet::new(),
             timer,
+            last_tick: None,
             wake: None,
             page: Page::Timer,
             fields: vec![],
@@ -231,6 +274,9 @@ fn bell() {
         MessageBeep(0);
     }
 }
+#[cfg(not(any(target_os = "macos", windows)))]
+fn bell() {}
+
 fn main() -> std::io::Result<()> {
     let practice = std::env::args_os().any(|arg| arg == "--practice");
     let isolated = (practice || cfg!(feature = "smoke"))
@@ -262,12 +308,8 @@ fn main() -> std::io::Result<()> {
         }
         let display_id = config
             .operator_monitor
-            .as_ref()
-            .and_then(|id| {
-                cx.displays()
-                    .into_iter()
-                    .find(|d| d.uuid().is_ok_and(|u| u.to_string() == *id))
-            })
+            .as_deref()
+            .and_then(|uuid| display::find_by_uuid(uuid, cx))
             .map(|d| d.id());
         let bounds = display::operator_bounds(config.bounds, display_id, cx);
         cx.activate(true);

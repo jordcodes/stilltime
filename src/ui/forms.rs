@@ -70,6 +70,7 @@ impl Operator {
         if let Some(first) = self.fields.first() {
             w.focus(&first.focus_handle(cx), cx);
         }
+        self.schedule_menu = None;
         self.page = page;
     }
     fn value(&self, i: usize, cx: &App) -> String {
@@ -193,7 +194,7 @@ impl Operator {
                             || resolved.parts != imported.parts
                         {
                             s.message =
-                                "Import cached. Local edits kept. Use Edit → Restore to switch."
+                                "Import cached. Local edits kept. Use ••• → Restore original to switch."
                                     .into()
                         } else {
                             s.message.clear();
@@ -362,7 +363,13 @@ impl Operator {
                                 self.btn(cx, "Restore this date", |s, _, cx| s.restore(false, cx)),
                             )
                             .child(self.btn(cx, "Restore default", |s, _, cx| s.restore(true, cx)))
-                            .child(self.btn(cx, "Cancel", |s, w, cx| s.go(Page::Editor, w, cx))),
+                            .child(self.btn(cx, "Cancel", |s, w, cx| {
+                                if s.draft.is_some() {
+                                    s.go(Page::Editor, w, cx)
+                                } else {
+                                    s.set_page(Page::Timer)
+                                }
+                            })),
                     );
             }
             _ => return d,
@@ -376,8 +383,11 @@ impl Operator {
         self.message.clear();
         let k = self.schedule.kind;
         let date = self.date();
-        self.config.library.restore(k, (!default).then_some(date));
-        self.save();
+        let mut config = self.config.clone();
+        config.library.restore(k, (!default).then_some(date));
+        if !self.commit_schedule(config) {
+            return;
+        }
         self.load(
             self.config.library.resolve(k, date, &self.config.language),
             cx,

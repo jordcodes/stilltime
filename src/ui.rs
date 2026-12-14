@@ -319,6 +319,7 @@ impl Operator {
             },
             "icons/sidebar.svg",
             |s, _, cx| {
+                s.schedule_menu = None;
                 s.collapsed = !s.collapsed;
                 if !s.collapsed {
                     s.scroll.scroll_to_item(s.index)
@@ -714,10 +715,19 @@ impl Operator {
                         )
                         .child(
                             self.btn(cx, "•••", |s, w, cx| {
-                                s.begin_edit(w, cx);
-                                s.go(Page::Editor, w, cx)
+                                if s.schedule_menu.take().is_none() {
+                                    s.schedule_menu = Some(cx.new(|cx| {
+                                        TextField::replaceable(
+                                            format!("{} copy", s.schedule.kind.label()),
+                                            w,
+                                            cx,
+                                        )
+                                    }));
+                                }
                             })
                             .ghost()
+                            .selected(self.schedule_menu.is_some())
+                            .aria_expanded(self.schedule_menu.is_some())
                             .tooltip("Manage schedule, reorder and save templates")
                             .disabled(self.inline.is_some()),
                         ),
@@ -729,6 +739,55 @@ impl Operator {
                         .truncate()
                         .child(self.schedule.source.clone()),
                 )
+                .when_some(self.schedule_menu.clone(), |d, name| {
+                    d.child(
+                        col()
+                            .gap_1()
+                            .p_1()
+                            .rounded_md()
+                            .bg(rgb(p.surface))
+                            .border_1()
+                            .border_color(rgb(p.line))
+                            .child(
+                                self.btn(cx, "Manage assignments", |s, w, cx| {
+                                    s.begin_edit(w, cx);
+                                    s.go(Page::Editor, w, cx)
+                                })
+                                .ghost(),
+                            )
+                            .child(div().h_px().bg(rgb(p.line)))
+                            .child(
+                                div()
+                                    .text_sm()
+                                    .px_1()
+                                    .text_color(rgb(p.muted))
+                                    .child("Template name"),
+                            )
+                            .child(name)
+                            .on_key_down(cx.listener(|s, event: &KeyDownEvent, _, cx| {
+                                match event.keystroke.key.as_str() {
+                                    "enter" if !event.is_held => s.save_template(cx),
+                                    "escape" => s.schedule_menu = None,
+                                    _ => return,
+                                }
+                                cx.stop_propagation();
+                                cx.notify();
+                            }))
+                            .child(
+                                self.btn(cx, "Save as template", |s, _, cx| s.save_template(cx))
+                                    .ghost(),
+                            )
+                            .child(div().h_px().bg(rgb(p.line)))
+                            .child(
+                                self.btn(cx, "Restore original…", |s, _, _| {
+                                    s.message.clear();
+                                    s.set_page(Page::Restore)
+                                })
+                                .ghost()
+                                .disabled(self.timer.started()),
+                            ),
+                    )
+                })
                 .child(list.mt_2())
                 .child(
                     row()

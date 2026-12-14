@@ -17,7 +17,6 @@ pub(super) struct EditRow {
 }
 
 enum SaveScope {
-    Session,
     Date,
     Default,
     Template,
@@ -103,8 +102,9 @@ impl Operator {
                 .cloned()
                 .map(|p| EditRow::new(p, w, cx))
                 .collect(),
-            name: cx
-                .new(|cx| TextField::new(format!("{} copy", self.schedule.kind.label()), w, cx)),
+            name: cx.new(|cx| {
+                TextField::replaceable(format!("{} copy", self.schedule.kind.label()), w, cx)
+            }),
             more: false,
             scroll,
             removed: None,
@@ -155,22 +155,23 @@ impl Operator {
             self.message = e;
             return;
         }
-        self.message.clear();
+        let mut config = self.config.clone();
         match scope {
             SaveScope::Date | SaveScope::Default => {
+                draft.date = Some(self.date());
                 draft.source = "Local schedule".into();
-                self.config
+                config
                     .library
                     .save(draft.clone(), matches!(scope, SaveScope::Default));
-                self.save()
             }
             SaveScope::Template => {
                 let mut template = draft.clone();
                 template.date = None;
-                self.config.library.templates.push(template);
-                self.save()
+                config.library.templates.push(template);
             }
-            SaveScope::Session => draft.source = "Session only".into(),
+        }
+        if !self.commit_schedule(config) {
+            return;
         }
         self.index = index;
         self.schedule = draft;
@@ -185,6 +186,42 @@ impl Operator {
         } else {
             self.notify_clock(cx)
         }
+    }
+
+    pub(super) fn commit_schedule(&mut self, config: crate::Config) -> bool {
+        if let Err(error) = self.store.save(&config) {
+            self.message = format!("Could not save schedule: {error}");
+            self.store.log(&self.message);
+            return false;
+        }
+        self.message.clear();
+        self.config = config;
+        true
+    }
+
+    pub(super) fn save_template(&mut self, cx: &mut Context<Self>) {
+        let Some(field) = &self.schedule_menu else {
+            return;
+        };
+        let name = field.read(cx).value().trim();
+        if name.is_empty() || name.len() > MAX_SHORT_TEXT {
+            self.message = "Enter a short template name.".into();
+            return;
+        }
+        let mut template = self.schedule.duplicate_with_source(name.into());
+        template.date = None;
+        let mut config = self.config.clone();
+        config.library.templates.push(template);
+        if self.commit_schedule(config) {
+            self.schedule_menu = None;
+            self.message = "Template saved in the meeting picker.".into();
+        }
+    }
+
+    fn cancel_editor(&mut self) {
+        self.message.clear();
+        self.draft = None;
+        self.set_page(Page::Timer);
     }
 
     // GPUI's default Tab order includes only painted fields. Walk the draft
@@ -244,32 +281,20 @@ impl Operator {
         let actions = row()
             .flex_wrap()
             .child(
-                self.btn(cx, "This session", |s, w, cx| {
-                    s.save_editor(SaveScope::Session, w, cx)
-                })
-                .primary()
-                .tooltip("Use edits until you close or switch meetings"),
+                self.btn(cx, "Save", |s, w, cx| s.save_editor(SaveScope::Date, w, cx))
+                    .primary(),
             )
-            .child(self.btn(cx, "Save for date", |s, w, cx| {
-                s.save_editor(SaveScope::Date, w, cx)
-            }))
-            .child(
-                self.btn(cx, "More", |s, _, _| {
-                    if let Some(d) = &mut s.draft {
-                        d.more = !d.more
-                    }
-                })
-                .selected(d.more)
-                .aria_expanded(d.more),
-            )
+            .child(self.btn(cx, "Cancel", |s, _, _| s.cancel_editor()).ghost())
             .child(div().flex_1())
             .child(
-                self.btn(cx, "Cancel", |s, _, _| {
-                    s.message.clear();
-                    s.draft = None;
-                    s.set_page(Page::Timer)
+                self.btn(cx, "•••", |s, _, _| {
+                    if let Some(d) = &mut s.draft {
+                        d.more = !d.more;
+                    }
                 })
-                .ghost(),
+                .tooltip("Templates and defaults")
+                .selected(d.more)
+                .aria_expanded(d.more),
             );
         let mut panel = col().flex_shrink_0().gap_2().child(heading).child(actions);
         if d.more {
@@ -279,12 +304,15 @@ impl Operator {
                     .child(self.btn(cx, "Save as default", |s, w, cx| {
                         s.save_editor(SaveScope::Default, w, cx)
                     }))
-                    .child(self.btn(cx, "Restore…", |s, _, _| {
-                        s.message.clear();
-                        s.set_page(Page::Restore)
-                    }))
+                    .child(
+                        self.btn(cx, "Restore original…", |s, _, _| {
+                            s.message.clear();
+                            s.set_page(Page::Restore)
+                        })
+                        .disabled(self.timer.started()),
+                    )
                     .child(div().min_w(px(120.)).flex_1().child(d.name.clone()))
-                    .child(self.btn(cx, "Duplicate as template", |s, w, cx| {
+                    .child(self.btn(cx, "Save as template", |s, w, cx| {
                         s.save_editor(SaveScope::Template, w, cx)
                     })),
             );
@@ -327,6 +355,29 @@ impl Operator {
             .min_h_0()
             .p_3()
             .gap_2()
+            .on_key_down(cx.listener(|s, event: &KeyDownEvent, w, cx| {
+                match event.keystroke.key.as_str() {
+                    "enter" if !event.is_held => {
+                        let template = s
+                            .draft
+                            .as_ref()
+                            .is_some_and(|d| d.more && d.name.focus_handle(cx).is_focused(w));
+                        s.save_editor(
+                            if template {
+                                SaveScope::Template
+                            } else {
+                                SaveScope::Date
+                            },
+                            w,
+                            cx,
+                        )
+                    }
+                    "escape" => s.cancel_editor(),
+                    _ => return,
+                }
+                cx.stop_propagation();
+                cx.notify();
+            }))
             .capture_action(cx.listener(|s, _: &widgets::Tab, w, cx| s.tab_row(false, w, cx)))
             .capture_action(cx.listener(|s, _: &widgets::TabPrev, w, cx| s.tab_row(true, w, cx)));
         let mut list = col()
@@ -453,7 +504,7 @@ impl Operator {
         cx: &mut Context<Self>,
     ) {
         if let Some(edit) = &self.inline {
-            self.message = "Apply or cancel the open row first.".into();
+            self.message = "Save or cancel the open row first.".into();
             self.scroll.scroll_to_item(edit.index);
             cx.notify();
             return;
@@ -464,6 +515,7 @@ impl Operator {
             _ => return,
         };
         self.message.clear();
+        self.schedule_menu = None;
         let row = EditRow::new(part, w, cx);
         let field = if focus_time { &row.time } else { &row.title };
         w.focus(&field.focus_handle(cx), cx);
@@ -472,7 +524,7 @@ impl Operator {
         cx.notify();
     }
 
-    fn finish_inline(&mut self, scope: SaveScope, cx: &mut Context<Self>) {
+    fn finish_inline(&mut self, cx: &mut Context<Self>) {
         let Some(edit) = &self.inline else { return };
         let part = match edit.row.read(cx) {
             Ok(part) => part,
@@ -486,7 +538,7 @@ impl Operator {
             self.message = e.into();
             return;
         }
-        self.apply_schedule(draft, scope, cx);
+        self.apply_schedule(draft, SaveScope::Date, cx);
     }
 
     fn cancel_inline(&mut self) {
@@ -522,30 +574,18 @@ impl Operator {
             .border_color(rgb(p.accent))
             .on_key_down(cx.listener(|s, event: &KeyDownEvent, _, cx| {
                 match event.keystroke.key.as_str() {
-                    "enter" if !event.is_held => s.finish_inline(SaveScope::Session, cx),
+                    "enter" if !event.is_held => s.finish_inline(cx),
                     "escape" => s.cancel_inline(),
                     _ => return,
                 }
                 cx.stop_propagation();
                 cx.notify();
             }))
-            .child(
-                row()
-                    .justify_between()
-                    .text_sm()
-                    .text_color(rgb(p.accent))
-                    .child(if adding {
-                        "New assignment".into()
-                    } else {
-                        format!("Assignment {:02}", edit.index + 1)
-                    })
-                    .child(
-                        self.btn(cx, "Cancel", |s, _, _| s.cancel_inline())
-                            .ghost()
-                            .h(px(26.))
-                            .compact_text(),
-                    ),
-            )
+            .child(div().text_sm().text_color(rgb(p.accent)).child(if adding {
+                "New assignment".into()
+            } else {
+                format!("Assignment {:02}", edit.index + 1)
+            }))
             .child(edit.row.title.clone())
             .child(
                 row()
@@ -567,22 +607,15 @@ impl Operator {
             .child(
                 row()
                     .gap_1()
-                    .flex_wrap()
                     .child(
-                        self.btn(cx, "Apply", |s, _, cx| {
-                            s.finish_inline(SaveScope::Session, cx)
-                        })
-                        .primary()
-                        .compact_text()
-                        .h(px(32.))
-                        .tooltip("Use for this session · Enter"),
+                        self.btn(cx, "Save", |s, _, cx| s.finish_inline(cx))
+                            .primary()
+                            .h(px(32.)),
                     )
                     .child(
-                        self.btn(cx, "Save for date", |s, _, cx| {
-                            s.finish_inline(SaveScope::Date, cx)
-                        })
-                        .compact_text()
-                        .h(px(32.)),
+                        self.btn(cx, "Cancel", |s, _, _| s.cancel_inline())
+                            .ghost()
+                            .h(px(32.)),
                     ),
             )
     }

@@ -156,3 +156,35 @@ fn one_bell_even_after_extension() {
     timer.adjust(60);
     assert!(!timer.bell_due(start + Duration::from_secs(70)));
 }
+
+#[test]
+fn meeting_save_survives_restart_and_stays_on_its_date() {
+    let dir = tempfile::tempdir().unwrap();
+    let original = starter();
+    let mut changed = original.clone();
+    changed.parts[0].title = "Local notes".into();
+    changed.parts[0].seconds = 450;
+    {
+        let store = Store::open(dir.path().into()).unwrap();
+        let mut config = Config::default();
+        config.library.import(original.clone());
+        config.library.save(changed.clone(), false);
+        store.save(&config).unwrap();
+    }
+    let store = Store::open(dir.path().into()).unwrap();
+    let (mut config, notice) = store.load().unwrap();
+    assert!(notice.is_empty());
+    let library = &mut config.library;
+    assert_eq!(library.resolve(Kind::Midweek, date(), "en"), changed);
+    let next = "2026-12-23".parse().unwrap();
+    assert_ne!(
+        library.resolve(Kind::Midweek, next, "en").parts,
+        changed.parts
+    );
+    assert_ne!(
+        library.resolve(Kind::Weekend, date(), "en").parts,
+        changed.parts
+    );
+    library.restore(Kind::Midweek, Some(date()));
+    assert_eq!(library.resolve(Kind::Midweek, date(), "en"), original);
+}

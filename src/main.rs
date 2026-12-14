@@ -71,6 +71,7 @@ struct Operator {
     resize: Option<Task<()>>,
     draft: Option<ui::Editor>,
     inline: Option<ui::InlineEdit>,
+    schedule_menu: Option<Entity<TextField>>,
 }
 impl Operator {
     fn date(&self) -> Date {
@@ -83,6 +84,7 @@ impl Operator {
         if matches!(page, Page::Timer | Page::Display | Page::Restore) {
             self.fields.clear();
         }
+        self.schedule_menu = None;
         self.page = page;
     }
     fn save(&mut self) {
@@ -267,6 +269,7 @@ impl Operator {
             resize: None,
             draft: None,
             inline: None,
+            schedule_menu: None,
         }
     }
 }
